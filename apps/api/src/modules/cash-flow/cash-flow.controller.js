@@ -137,6 +137,19 @@ class CashFlowController {
     }
   }
 
+  async recordCashDeposit(req, res, next) {
+    try {
+      const trx = await cashFlowService.recordCashDeposit(req.body, req.user);
+      return res.status(201).json({
+        success: true,
+        message: 'Setor tunai berhasil dicatat. Saldo kas berkurang dan saldo rekening bertambah.',
+        data: trx
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async recordOut(req, res, next) {
     try {
       const trx = await cashFlowService.recordCashOut(req.body, req.user);

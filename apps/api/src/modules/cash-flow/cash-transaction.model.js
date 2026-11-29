@@ -10,7 +10,7 @@ const CashTransactionSchema = new mongoose.Schema(
     // Internal petty cash transfers are balance movements, not revenue or expense.
     type: {
       type: String,
-      enum: ['in', 'withdrawal', 'out', 'petty_transfer'],
+      enum: ['in', 'withdrawal', 'out', 'petty_transfer', 'account_transfer'],
       required: true,
       index: true
     },
@@ -20,7 +20,7 @@ const CashTransactionSchema = new mongoose.Schema(
       enum: ['cash', 'bank', 'petty_cash'],
       default: 'cash'
     },
-    // Akun tujuan (untuk 'in' atau 'withdrawal'): cash | bank
+    // Akun tujuan untuk transaksi masuk atau perpindahan antar akun.
     to_account: {
       type: String,
       enum: ['cash', 'bank', 'petty_cash', null],

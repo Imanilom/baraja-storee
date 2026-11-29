@@ -106,6 +106,46 @@ const run = async () => {
     assert.strictEqual(summary.current_petty_cash_balance, -100);
     assert.strictEqual(await cashFlowService.getPettyCashDayBalance(purchaseDate), -100);
 
+    const deposit = await cashFlowService.recordCashDeposit({
+      amount: 150,
+      description: 'Setor tunai ke rekening bank',
+      reference_number: 'SETOR-001',
+      date: purchaseDate
+    });
+    const summaryWithDeposit = await cashFlowService.getSummary(dateRange);
+    assert.strictEqual(summaryWithDeposit.current_bank_balance, summary.current_bank_balance + 150);
+    assert.strictEqual(summaryWithDeposit.current_cash_balance, summary.current_cash_balance - 150);
+    assert.strictEqual(summaryWithDeposit.total_inflow, summary.total_inflow);
+    assert.strictEqual(
+      summaryWithDeposit.current_bank_balance + summaryWithDeposit.current_cash_balance,
+      summary.current_bank_balance + summary.current_cash_balance
+    );
+    const bankDepositMutation = await cashFlowService.getMutations({
+      ...dateRange,
+      account: 'bank',
+      limit: 50
+    });
+    assert.ok(bankDepositMutation.data.some((row) =>
+      row._id.toString() === deposit._id.toString() &&
+      row.direction === 'in' &&
+      row.account === 'bank'
+    ));
+    const cashDepositMutation = await cashFlowService.getMutations({
+      ...dateRange,
+      account: 'cash',
+      limit: 50
+    });
+    assert.ok(cashDepositMutation.data.some((row) =>
+      row._id.toString() === deposit._id.toString() &&
+      row.direction === 'out' &&
+      row.account === 'cash'
+    ));
+    await assert.rejects(
+      cashFlowService.recordCashDeposit({ amount: 0, description: 'Setor tunai' }),
+      /Nominal setor tunai/
+    );
+    await cashFlowService.deleteTransaction(deposit._id);
+
     await assert.rejects(
       cashFlowService.recordCashIn({
         amount: 200000,

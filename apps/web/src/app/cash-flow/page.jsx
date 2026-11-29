@@ -71,6 +71,7 @@ export default function CashFlowPage() {
   // Modals
   const [showInModal, setShowInModal] = useState(false);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+  const [showCashDepositModal, setShowCashDepositModal] = useState(false);
   const [showOutModal, setShowOutModal] = useState(false);
   const [showPettyModal, setShowPettyModal] = useState(false);
   const [showReconciliation, setShowReconciliation] = useState(false);
@@ -94,6 +95,14 @@ export default function CashFlowPage() {
   const [withdrawForm, setWithdrawForm] = useState({
     amount: '',
     description: 'Tarik tunai dari rekening bank untuk kas belanja & operasional',
+    reference_number: '',
+    date: toLocalDateTimeInput(),
+    notes: ''
+  });
+
+  const [cashDepositForm, setCashDepositForm] = useState({
+    amount: '',
+    description: 'Setor tunai dari kas ke rekening bank',
     reference_number: '',
     date: toLocalDateTimeInput(),
     notes: ''
@@ -342,6 +351,44 @@ export default function CashFlowPage() {
       fetchMutations();
     } catch (err) {
       alert(`Gagal mencatat tarik tunai: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitCashDeposit = async (e) => {
+    e.preventDefault();
+    if (!cashDepositForm.amount || Number(cashDepositForm.amount) <= 0) {
+      alert('Nominal setor tunai harus lebih dari 0.');
+      return;
+    }
+    if (!cashDepositForm.description.trim()) {
+      alert('Keterangan setor tunai wajib diisi.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await api.recordCashDeposit({
+        amount: Number(cashDepositForm.amount),
+        description: cashDepositForm.description.trim(),
+        reference_number: cashDepositForm.reference_number.trim(),
+        date: new Date(cashDepositForm.date).toISOString(),
+        notes: cashDepositForm.notes.trim()
+      });
+      alert('✅ Setor tunai berhasil dicatat! Saldo kas berkurang dan saldo rekening bertambah.');
+      setShowCashDepositModal(false);
+      setCashDepositForm({
+        amount: '',
+        description: 'Setor tunai dari kas ke rekening bank',
+        reference_number: '',
+        date: toLocalDateTimeInput(),
+        notes: ''
+      });
+      fetchSummary();
+      fetchMutations();
+    } catch (err) {
+      alert(`Gagal mencatat setor tunai: ${err.message}`);
     } finally {
       setSubmitting(false);
     }
@@ -607,6 +654,13 @@ export default function CashFlowPage() {
             >
               <ArrowLeftRight className="w-4 h-4" />
               <span>🏧 Catat Tarik Tunai</span>
+            </button>
+            <button
+              onClick={() => setShowCashDepositModal(true)}
+              className="px-4 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-2 shadow-sm"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+              <span>Setor Tunai ke Bank</span>
             </button>
 
             <button
@@ -1170,6 +1224,107 @@ export default function CashFlowPage() {
                   >
                     <CheckCircle2 className="w-4 h-4" />
                     {submitting ? 'Menyimpan...' : 'Simpan Tarik Tunai'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {showCashDepositModal && (
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
+            <div className="bg-white rounded-2xl shadow-2xl border border-blue-200 w-full max-w-lg my-8">
+              <div className="flex items-center justify-between px-6 py-4 border-b border-blue-100 bg-blue-50 rounded-t-2xl">
+                <div>
+                  <h3 className="font-bold text-sm text-blue-950 flex items-center gap-2">
+                    <ArrowLeftRight className="w-4 h-4 text-blue-700" />
+                    Setor Tunai ke Rekening Bank
+                  </h3>
+                  <p className="text-[11px] text-blue-800/80 mt-0.5">
+                    Memindahkan saldo dari kas tunai ke rekening tanpa mencatat pendapatan baru.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCashDepositModal(false)}
+                  className="p-1 hover:bg-blue-100 rounded-lg text-slate-500"
+                  aria-label="Tutup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSubmitCashDeposit} className="p-6 space-y-4 text-xs">
+                <div className="bg-blue-50 border border-blue-100 p-3 rounded-xl flex items-center justify-between">
+                  <span className="font-bold text-emerald-800">Kas Tunai</span>
+                  <ArrowLeftRight className="w-4 h-4 text-blue-700" />
+                  <span className="font-bold text-blue-800">Rekening Bank</span>
+                </div>
+                <label className="block font-bold text-slate-700">
+                  Nominal Setor Tunai (Rp) *
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={cashDepositForm.amount}
+                    onChange={(e) => setCashDepositForm({ ...cashDepositForm, amount: e.target.value })}
+                    className="mt-1 w-full p-2.5 border-2 border-blue-200 rounded-xl text-sm font-bold"
+                    placeholder="Masukkan nominal"
+                  />
+                </label>
+                <label className="block font-bold text-slate-700">
+                  Keterangan *
+                  <input
+                    type="text"
+                    required
+                    value={cashDepositForm.description}
+                    onChange={(e) => setCashDepositForm({ ...cashDepositForm, description: e.target.value })}
+                    className="mt-1 w-full p-2.5 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block font-bold text-slate-700">
+                    Tanggal dan waktu *
+                    <input
+                      type="datetime-local"
+                      required
+                      value={cashDepositForm.date}
+                      onChange={(e) => setCashDepositForm({ ...cashDepositForm, date: e.target.value })}
+                      className="mt-1 w-full p-2.5 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                  <label className="block font-bold text-slate-700">
+                    No. Referensi / Bukti
+                    <input
+                      type="text"
+                      value={cashDepositForm.reference_number}
+                      onChange={(e) => setCashDepositForm({ ...cashDepositForm, reference_number: e.target.value })}
+                      className="mt-1 w-full p-2.5 border border-slate-200 rounded-lg"
+                    />
+                  </label>
+                </div>
+                <label className="block font-bold text-slate-700">
+                  Catatan
+                  <input
+                    type="text"
+                    value={cashDepositForm.notes}
+                    onChange={(e) => setCashDepositForm({ ...cashDepositForm, notes: e.target.value })}
+                    className="mt-1 w-full p-2.5 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowCashDepositModal(false)}
+                    className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg font-bold"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg font-bold disabled:opacity-50"
+                  >
+                    {submitting ? 'Menyimpan...' : 'Simpan Setor Tunai'}
                   </button>
                 </div>
               </form>

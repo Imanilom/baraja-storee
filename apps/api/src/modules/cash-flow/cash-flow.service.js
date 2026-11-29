@@ -175,6 +175,51 @@ class CashFlowService {
     return trx;
   }
 
+  async recordCashDeposit(data, user) {
+    const {
+      amount,
+      description = 'Setor tunai dari kas ke rekening bank',
+      reference_number = '',
+      date = new Date(),
+      notes = ''
+    } = data;
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      throw new Error('Nominal setor tunai harus lebih dari 0.');
+    }
+    if (!description || !description.trim()) {
+      throw new Error('Keterangan setor tunai wajib diisi.');
+    }
+
+    const trx = await CashTransaction.create({
+      transaction_number: await this.generateTransactionNumber('SB'),
+      type: 'account_transfer',
+      source_account: 'cash',
+      to_account: 'bank',
+      amount: numAmount,
+      category: 'setor_tunai',
+      description: description.trim(),
+      reference_number: reference_number.trim(),
+      date: new Date(date),
+      notes: notes.trim(),
+      created_by: user?._id
+    });
+
+    await ActivityLog.create({
+      user_id: user?._id,
+      action: 'CASH_DEPOSIT_RECORDED',
+      entity: 'CashTransaction',
+      entity_id: trx._id,
+      meta_data: {
+        transaction_number: trx.transaction_number,
+        amount: numAmount,
+        description: trx.description
+      }
+    }).catch(() => null);
+
+    return trx;
+  }
+
   // 3. Catat Kas Keluar Manual / Pengeluaran Lainnya
   async recordCashOut(data, user) {
     const {
@@ -483,6 +528,12 @@ class CashFlowService {
           balances[transaction.source_account] -= amount;
           balances[transaction.to_account] += amount;
         }
+      } else if (transaction.type === 'account_transfer') {
+        const amount = Number(transaction.amount) || 0;
+        if (isBeforeCutoff(transaction.date)) {
+          balances[transaction.source_account] -= amount;
+          balances[transaction.to_account] += amount;
+        }
       }
     });
 
@@ -700,6 +751,36 @@ class CashFlowService {
           category_label: isFunding
             ? 'Dana Kas Kecil'
             : 'Pengembalian Sisa Kas Kecil',
+          title: ct.description,
+          reference_number: ct.reference_number || ct.transaction_number,
+          amount: ct.amount,
+          date: ct.date,
+          notes: ct.notes,
+          creator: ct.created_by?.name || 'Sistem'
+        });
+      } else if (ct.type === 'account_transfer') {
+        if (type && type !== 'all' && type !== 'account_transfer') return;
+        if (
+          account &&
+          account !== 'all' &&
+          ct.source_account !== account &&
+          ct.to_account !== account
+        ) return;
+        const accountNames = {
+          cash: 'Kas Tunai',
+          bank: 'Rekening Bank'
+        };
+        const isBankAccount = account === 'bank';
+        const isCashAccount = account === 'cash';
+        list.push({
+          _id: ct._id,
+          source_type: 'cash_transaction',
+          trx_type: 'account_transfer',
+          direction: isBankAccount ? 'in' : isCashAccount ? 'out' : 'transfer',
+          account: isBankAccount ? 'bank' : isCashAccount ? 'cash' : 'transfer',
+          account_label: `${accountNames[ct.source_account]} → ${accountNames[ct.to_account]}`,
+          category: ct.category,
+          category_label: 'Setor Tunai ke Bank',
           title: ct.description,
           reference_number: ct.reference_number || ct.transaction_number,
           amount: ct.amount,

@@ -297,6 +297,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data)
     }),
+  recordCashDeposit: (data) =>
+    fetchApi('/cash-flow/deposit', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   recordCashOut: (data) =>
     fetchApi('/cash-flow/out', {
       method: 'POST',

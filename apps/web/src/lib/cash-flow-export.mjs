@@ -51,6 +51,11 @@ export function createCashFlowExportRows(mutations, openingBalances = {}, active
         );
         return;
       }
+      if (mutation.trx_type === 'account_transfer') {
+        addEntry(mutation, 'cash', amount, 0, `${mutation.title} (Keluar dari kas)`);
+        addEntry(mutation, 'bank', 0, amount, `${mutation.title} (Masuk ke bank)`);
+        return;
+      }
       if (!isAccount(mutation.account)) return;
       addEntry(
         mutation,

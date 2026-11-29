@@ -78,6 +78,12 @@ router.post(
   cashFlowController.recordWithdrawal
 );
 
+router.post(
+  '/deposit',
+  authorize(ROLES.ADMIN, ROLES.PURCHASING, ROLES.ACCOUNTING, ROLES.MANAGEMENT, ROLES.LEADER),
+  cashFlowController.recordCashDeposit
+);
+
 // Catat kas keluar manual
 router.post(
   '/out',

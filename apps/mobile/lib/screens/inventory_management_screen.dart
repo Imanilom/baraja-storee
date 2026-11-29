@@ -154,7 +154,10 @@ class _InventoryManagementScreenState extends State<InventoryManagementScreen>
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => IngredientEditorScreen(ingredient: ingredient),
+        builder: (_) => IngredientEditorScreen(
+          ingredient: ingredient,
+          existingIngredients: _list(_inventory?['ingredients']),
+        ),
       ),
     );
     if (saved == true) await _load();

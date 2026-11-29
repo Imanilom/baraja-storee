@@ -3,8 +3,13 @@ import '../services/api_service.dart';
 
 class IngredientEditorScreen extends StatefulWidget {
   final Map<String, dynamic>? ingredient;
+  final List<Map<String, dynamic>> existingIngredients;
 
-  const IngredientEditorScreen({super.key, this.ingredient});
+  const IngredientEditorScreen({
+    super.key,
+    this.ingredient,
+    this.existingIngredients = const [],
+  });
 
   @override
   State<IngredientEditorScreen> createState() => _IngredientEditorScreenState();
@@ -18,6 +23,13 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
     'instan': 'Instan',
     'perlengkapan': 'Perlengkapan',
   };
+  static const _categorySkuPrefixes = <String, String>{
+    'food': 'MKN',
+    'beverages': 'MNM',
+    'packaging': 'KMS',
+    'instan': 'INS',
+    'perlengkapan': 'PRL',
+  };
 
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _skuController;
@@ -27,6 +39,7 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
   late final TextEditingController _recipeConversionController;
   late String _category;
   bool _isSaving = false;
+  bool _showRecipeSettings = false;
   String? _error;
 
   bool get _isEditing => widget.ingredient != null;
@@ -35,8 +48,11 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
   void initState() {
     super.initState();
     final ingredient = widget.ingredient;
+    final category = ingredient?['category']?.toString();
+    _category = _categories.containsKey(category) ? category! : 'food';
+    final existingSku = ingredient?['sku']?.toString().trim() ?? '';
     _skuController = TextEditingController(
-      text: ingredient?['sku']?.toString() ?? '',
+      text: existingSku.isNotEmpty ? existingSku : _generateSku(_category),
     );
     _nameController = TextEditingController(
       text: ingredient?['name']?.toString() ?? '',
@@ -53,8 +69,31 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
           ingredient?['recipeConversionFactor']?.toString() ??
           '1',
     );
-    final category = ingredient?['category']?.toString();
-    _category = _categories.containsKey(category) ? category! : 'food';
+    final recipeUnit = _recipeUnitController.text.trim();
+    final stockUnit = _unitController.text.trim();
+    final conversionFactor = double.tryParse(
+      _recipeConversionController.text.trim().replaceAll(',', '.'),
+    );
+    _showRecipeSettings =
+        ingredient != null &&
+        ((recipeUnit.isNotEmpty && recipeUnit != stockUnit) ||
+            (conversionFactor != null && conversionFactor != 1));
+  }
+
+  String _generateSku(String category) {
+    final prefix =
+        _categorySkuPrefixes[category] ?? _categorySkuPrefixes['food']!;
+    final existingSkus = widget.existingIngredients
+        .map((ingredient) => ingredient['sku']?.toString().trim().toUpperCase())
+        .whereType<String>()
+        .toSet();
+    var sequence = 1;
+    var sku = '$prefix-${sequence.toString().padLeft(3, '0')}';
+    while (existingSkus.contains(sku)) {
+      sequence++;
+      sku = '$prefix-${sequence.toString().padLeft(3, '0')}';
+    }
+    return sku;
   }
 
   @override
@@ -144,9 +183,12 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _skuController,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: 'SKU',
+                  readOnly: true,
+                  decoration: InputDecoration(
+                    labelText: 'SKU otomatis',
+                    helperText: _isEditing
+                        ? 'SKU bahan yang sudah ada tetap digunakan.'
+                        : 'Kode dibuat otomatis berdasarkan kategori.',
                     prefixIcon: Icon(Icons.qr_code_rounded),
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
@@ -171,60 +213,86 @@ class _IngredientEditorScreenState extends State<IngredientEditorScreen> {
                   onChanged: _isSaving
                       ? null
                       : (value) {
-                          if (value != null) setState(() => _category = value);
+                          if (value == null) return;
+                          setState(() {
+                            _category = value;
+                            if (!_isEditing) {
+                              _skuController.text = _generateSku(value);
+                            }
+                          });
                         },
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _unitController,
                   textCapitalization: TextCapitalization.words,
+                  onChanged: (value) {
+                    if (!_showRecipeSettings) {
+                      _recipeUnitController.text = value;
+                    }
+                  },
                   decoration: const InputDecoration(
                     labelText: 'Satuan stok/pembelian',
-                    hintText: 'Contoh: gram, ml, pcs',
+                    hintText: 'Contoh: kg, gram, pcs',
                     prefixIcon: Icon(Icons.straighten_rounded),
                   ),
                   validator: (value) => value == null || value.trim().isEmpty
                       ? 'Satuan wajib diisi.'
                       : null,
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _recipeUnitController,
-                  textCapitalization: TextCapitalization.words,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Satuan untuk resep',
-                    hintText: 'Kosongkan jika sama dengan satuan stok',
-                    prefixIcon: Icon(Icons.restaurant_rounded),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _recipeConversionController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: 'Jumlah satuan resep per satuan stok',
-                    hintText: 'Contoh: 8',
-                    prefixIcon: Icon(Icons.swap_horiz_rounded),
-                  ),
-                  validator: (value) {
-                    final factor = double.tryParse(
-                      (value ?? '').trim().replaceAll(',', '.'),
-                    );
-                    return factor == null || !factor.isFinite || factor <= 0
-                        ? 'Masukkan rasio lebih besar dari 0.'
-                        : null;
+                const SizedBox(height: 4),
+                ExpansionTile(
+                  initiallyExpanded: _showRecipeSettings,
+                  onExpansionChanged: (expanded) {
+                    setState(() => _showRecipeSettings = expanded);
                   },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '1 ${_unitController.text.trim().isEmpty ? 'satuan stok' : _unitController.text.trim()} = '
-                  '${_recipeConversionController.text.trim().isEmpty ? '1' : _recipeConversionController.text.trim()} '
-                  '${_recipeUnitController.text.trim().isEmpty ? (_unitController.text.trim().isEmpty ? 'satuan resep' : _unitController.text.trim()) : _recipeUnitController.text.trim()}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 12),
+                  leading: const Icon(Icons.swap_horiz_rounded),
+                  title: const Text('Pengaturan satuan resep (opsional)'),
+                  subtitle: const Text(
+                    'Lewati jika satuan resep sama dengan satuan stok.',
+                  ),
+                  children: [
+                    TextFormField(
+                      controller: _recipeUnitController,
+                      textCapitalization: TextCapitalization.words,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Satuan untuk resep',
+                        hintText: 'Contoh: potong, sendok',
+                        prefixIcon: Icon(Icons.restaurant_rounded),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _recipeConversionController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Jumlah satuan resep per satuan stok',
+                        hintText: 'Contoh: 8',
+                        prefixIcon: Icon(Icons.numbers_rounded),
+                      ),
+                      validator: (value) {
+                        final factor = double.tryParse(
+                          (value ?? '').trim().replaceAll(',', '.'),
+                        );
+                        return factor == null || !factor.isFinite || factor <= 0
+                            ? 'Masukkan rasio lebih besar dari 0.'
+                            : null;
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '1 ${_unitController.text.trim().isEmpty ? 'satuan stok' : _unitController.text.trim()} = '
+                      '${_recipeConversionController.text.trim().isEmpty ? '1' : _recipeConversionController.text.trim()} '
+                      '${_recipeUnitController.text.trim().isEmpty ? (_unitController.text.trim().isEmpty ? 'satuan resep' : _unitController.text.trim()) : _recipeUnitController.text.trim()}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 Text(
