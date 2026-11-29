@@ -22,7 +22,7 @@ export function getCashFlowReportCategory(mutation) {
   if (mutation.trx_type === 'in') {
     return ['modal', 'penjualan_pos'].includes(mutation.category) ? 'capital' : 'income';
   }
-  if (['withdrawal', 'petty_transfer'].includes(mutation.trx_type)) return 'transfer';
+  if (['withdrawal', 'account_transfer'].includes(mutation.trx_type)) return 'transfer';
   if (mutation.source_type === 'cash_transaction' && mutation.trx_type === 'out') return 'manual';
   return 'other';
 }
@@ -44,7 +44,6 @@ export function getCashFlowReportMetrics(summary = {}, purchases = [], mutations
   return {
     cashBalance: numeric(summary.current_cash_balance),
     bankBalance: numeric(summary.current_bank_balance),
-    pettyCashBalance: numeric(summary.current_petty_cash_balance),
     totalFunds: numeric(summary.total_liquidity),
     totalPurchases: numeric(summary.total_purchase),
     totalOutflow: numeric(summary.total_outflow),
@@ -82,7 +81,6 @@ export function createCashFlowReportExportRows(metrics, categoryTotals, mutation
     ['Saldo kas tunai (Rp)', metrics.cashBalance],
     ['Saldo rekening bank (Rp)', metrics.bankBalance],
     ['Total dana (Rp)', metrics.totalFunds],
-    ['Saldo kas kecil (Rp)', metrics.pettyCashBalance],
     ['Total uang masuk periode ini (Rp)', metrics.totalInflow],
     ['Belanja langsung periode ini (Rp)', metrics.directPurchases],
     ['Belanja terhutang periode ini (Rp)', metrics.debtCreated],

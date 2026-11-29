@@ -204,7 +204,6 @@ export default function CashFlowReportPage() {
         subtitle: `Periode ${dateRange.startDate} sampai ${dateRange.endDate}`,
         summary: [
           ['Saldo kas tunai (Rp)', metrics.cashBalance],
-          ['Saldo kas kecil (Rp)', metrics.pettyCashBalance],
           ['Saldo rekening bank (Rp)', metrics.bankBalance],
           ['Total dana (Rp)', metrics.totalFunds],
           ['Total uang masuk periode ini (Rp)', metrics.totalInflow],
@@ -239,7 +238,6 @@ export default function CashFlowReportPage() {
 
   const summaryCards = [
     { title: 'Saldo kas tunai', value: metrics.cashBalance, icon: Banknote, color: 'emerald' },
-    { title: 'Saldo kas kecil', value: metrics.pettyCashBalance, icon: Wallet, color: 'violet' },
     { title: 'Saldo rekening bank', value: metrics.bankBalance, icon: Landmark, color: 'blue' },
     { title: 'Total dana tersedia', value: metrics.totalFunds, icon: Wallet, color: 'indigo' },
     { title: 'Belanja langsung periode ini', value: metrics.directPurchases, icon: ShoppingCart, color: 'orange' },

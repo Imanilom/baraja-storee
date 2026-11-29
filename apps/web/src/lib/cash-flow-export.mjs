@@ -1,7 +1,6 @@
 const accountLabels = {
   cash: 'Kas Tunai',
-  bank: 'Rekening Bank',
-  petty_cash: 'Kas Kecil'
+  bank: 'Rekening Bank'
 };
 
 const isAccount = (value) => Object.prototype.hasOwnProperty.call(accountLabels, value);
@@ -13,8 +12,7 @@ export function createCashFlowExportRows(mutations, openingBalances = {}, active
 
   const balances = {
     cash: Number(openingBalances.cash) || 0,
-    bank: Number(openingBalances.bank) || 0,
-    petty_cash: Number(openingBalances.petty_cash) || 0
+    bank: Number(openingBalances.bank) || 0
   };
   const entries = [];
   const addEntry = (mutation, account, debit, credit, title = mutation.title) => {
@@ -29,26 +27,6 @@ export function createCashFlowExportRows(mutations, openingBalances = {}, active
       if (mutation.direction === 'transfer' && mutation.trx_type === 'withdrawal') {
         addEntry(mutation, 'bank', amount, 0, `${mutation.title} (Keluar dari bank)`);
         addEntry(mutation, 'cash', 0, amount, `${mutation.title} (Masuk ke kas)`);
-        return;
-      }
-      if (mutation.direction === 'transfer' && mutation.trx_type === 'petty_transfer') {
-        const isFunding = mutation.category === 'kas_kecil_fund';
-        const source = isFunding ? 'cash' : 'petty_cash';
-        const destination = isFunding ? 'petty_cash' : 'cash';
-        addEntry(
-          mutation,
-          source,
-          amount,
-          0,
-          `${mutation.title} (Keluar dari ${accountLabels[source]})`
-        );
-        addEntry(
-          mutation,
-          destination,
-          0,
-          amount,
-          `${mutation.title} (Masuk ke ${accountLabels[destination]})`
-        );
         return;
       }
       if (mutation.trx_type === 'account_transfer') {
@@ -67,7 +45,7 @@ export function createCashFlowExportRows(mutations, openingBalances = {}, active
 
   const isAccountFilter = isAccount(activeTab);
   const matchesType = (mutation) => {
-    if (['all', 'cash', 'bank', 'petty_cash'].includes(activeTab)) return true;
+    if (['all', 'cash', 'bank'].includes(activeTab)) return true;
     if (activeTab === 'in') return mutation.trx_type === 'in';
     if (activeTab === 'withdrawal') return mutation.trx_type === 'withdrawal';
     if (activeTab === 'purchase') return mutation.source_type === 'purchase';

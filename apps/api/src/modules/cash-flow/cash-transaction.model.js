@@ -29,7 +29,7 @@ const CashTransactionSchema = new mongoose.Schema(
     amount: {
       type: Number,
       required: [true, 'Nominal transaksi wajib diisi'],
-      min: [1, 'Nominal harus lebih dari 0']
+      min: [0.000001, 'Nominal harus lebih dari 0']
     },
     // Kategori: modal, penjualan_pos, transfer_masuk, tarik_tunai, operasional_manual, lainnya
     category: {

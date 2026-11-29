@@ -37,7 +37,6 @@ const fmtDate = (d) => {
 export default function CashFlowPage() {
   const [summary, setSummary] = useState({
     current_cash_balance: 0,
-    current_petty_cash_balance: 0,
     current_bank_balance: 0,
     total_liquidity: 0,
     total_inflow: 0,
@@ -46,9 +45,6 @@ export default function CashFlowPage() {
     total_withdrawal: 0,
     total_purchase_cash: 0,
     total_purchase_bank: 0,
-    total_purchase_petty_cash: 0,
-    total_petty_cash_funded: 0,
-    total_petty_cash_returned: 0,
     total_purchase: 0,
     total_debt_payment: 0,
     total_overhead: 0,
@@ -73,11 +69,7 @@ export default function CashFlowPage() {
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [showCashDepositModal, setShowCashDepositModal] = useState(false);
   const [showOutModal, setShowOutModal] = useState(false);
-  const [showPettyModal, setShowPettyModal] = useState(false);
   const [showReconciliation, setShowReconciliation] = useState(false);
-  const [pettyAction, setPettyAction] = useState('fund');
-  const [pettyAmount, setPettyAmount] = useState('');
-  const [pettyDate, setPettyDate] = useState(toLocalDateTimeInput());
   const [submitting, setSubmitting] = useState(false);
 
   // Form states
@@ -152,9 +144,9 @@ export default function CashFlowPage() {
     try {
       const { startDate, endDate } = getDateRange(filterDate, filterPeriod);
       let params = `?limit=500&${dateRangeQuery(startDate, endDate)}`;
-      if (['cash', 'bank', 'petty_cash'].includes(activeTab)) {
+      if (['cash', 'bank'].includes(activeTab)) {
         params += `&account=${activeTab}`;
-      } else if (['in', 'withdrawal', 'purchase', 'debt_payment', 'overhead', 'petty_cash'].includes(activeTab)) {
+      } else if (['in', 'withdrawal', 'purchase', 'debt_payment', 'overhead'].includes(activeTab)) {
         params += `&type=${activeTab}`;
       }
 
@@ -206,8 +198,7 @@ export default function CashFlowPage() {
         allMutations,
         {
           cash: opening.current_cash_balance,
-          bank: opening.current_bank_balance,
-          petty_cash: opening.current_petty_cash_balance
+          bank: opening.current_bank_balance
         },
         activeTab
       );
@@ -222,7 +213,6 @@ export default function CashFlowPage() {
           subtitle: `Periode ${startDate} sampai ${endDate} · Filter ${activeTab}`,
           summary: [
             ['Saldo kas tunai (Rp)', Number(closing.current_cash_balance) || 0],
-            ['Saldo kas kecil (Rp)', Number(closing.current_petty_cash_balance) || 0],
             ['Saldo rekening bank (Rp)', Number(closing.current_bank_balance) || 0],
             ['Total dana tersedia (Rp)', Number(closing.total_liquidity) || 0],
             ['Total uang masuk periode ini (Rp)', Number(closing.total_inflow) || 0],
@@ -437,40 +427,6 @@ export default function CashFlowPage() {
     }
   };
 
-  const openPettyModal = (action) => {
-    setPettyAction(action);
-    setPettyAmount('');
-    setPettyDate(`${filterDate}T${toLocalDateTimeInput().slice(11)}`);
-    setShowPettyModal(true);
-  };
-
-  const handleSubmitPettyCash = async (e) => {
-    e.preventDefault();
-    if (!pettyAmount || Number(pettyAmount) <= 0) {
-      alert('Nominal kas kecil harus lebih dari 0.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await api.transferPettyCash(pettyAction, {
-        amount: Number(pettyAmount),
-        date: new Date(pettyDate).toISOString(),
-        description: pettyAction === 'fund'
-          ? 'Pendanaan kas kecil dari kas besar'
-          : 'Pengembalian sisa kas kecil ke kas besar'
-      });
-      setShowPettyModal(false);
-      setPettyAmount('');
-      fetchSummary();
-      fetchMutations();
-    } catch (err) {
-      alert(`Gagal memproses kas kecil: ${err.message}`);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   // Hapus transaksi manual
   const handleDeleteTransaction = async (id, title) => {
     if (!confirm(`Hapus transaksi manual "${title}"? Saldo arus kas akan dihitung ulang dari transaksi yang tersisa.`)) {
@@ -677,20 +633,6 @@ export default function CashFlowPage() {
               <FileSearch className="w-4 h-4" />
               <span>Rekonsiliasi Mutasi</span>
             </button>
-            <button
-              onClick={() => openPettyModal('fund')}
-              className="px-4 py-2.5 bg-violet-700 hover:bg-violet-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-2 shadow-sm"
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-              <span>Kas Besar → Kas Kecil</span>
-            </button>
-            <button
-              onClick={() => openPettyModal('return')}
-              className="px-4 py-2.5 bg-white hover:bg-violet-50 text-violet-800 border border-violet-300 font-bold text-xs rounded-xl transition flex items-center gap-2 shadow-sm"
-            >
-              <ArrowLeftRight className="w-4 h-4" />
-              <span>Kembalikan Sisa Kas Kecil</span>
-            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -746,7 +688,6 @@ export default function CashFlowPage() {
           {[
             { id: 'all', label: 'Semua Mutasi' },
             { id: 'cash', label: '💵 Kas Tunai' },
-            { id: 'petty_cash', label: '🪙 Kas Kecil' },
             { id: 'bank', label: '🏦 Rekening Bank' },
             { id: 'in', label: '📥 Uang Masuk' },
             { id: 'withdrawal', label: '🏧 Tarik Tunai' },
@@ -969,7 +910,8 @@ export default function CashFlowPage() {
                   <input
                     type="number"
                     required
-                    min="1"
+                    min="0.000001"
+                    step="any"
                     placeholder="Contoh: 10000000"
                     value={inForm.amount}
                     onChange={(e) => setInForm({ ...inForm, amount: e.target.value })}
@@ -1144,7 +1086,8 @@ export default function CashFlowPage() {
                   <input
                     type="number"
                     required
-                    min="1"
+                    min="0.000001"
+                    step="any"
                     placeholder="Contoh: 5000000"
                     value={withdrawForm.amount}
                     onChange={(e) => setWithdrawForm({ ...withdrawForm, amount: e.target.value })}
@@ -1263,7 +1206,8 @@ export default function CashFlowPage() {
                   Nominal Setor Tunai (Rp) *
                   <input
                     type="number"
-                    min="1"
+                    min="0.000001"
+                    step="any"
                     required
                     value={cashDepositForm.amount}
                     onChange={(e) => setCashDepositForm({ ...cashDepositForm, amount: e.target.value })}
@@ -1362,7 +1306,8 @@ export default function CashFlowPage() {
                   <input
                     type="number"
                     required
-                    min="1"
+                    min="0.000001"
+                    step="any"
                     placeholder="Contoh: 250000"
                     value={outForm.amount}
                     onChange={(e) => setOutForm({ ...outForm, amount: e.target.value })}
@@ -1386,7 +1331,6 @@ export default function CashFlowPage() {
                       className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-800"
                     >
                       <option value="cash">💵 Kas Tunai (Fisik)</option>
-                      <option value="petty_cash">🪙 Kas Kecil</option>
                       <option value="bank">🏦 Rekening Bank</option>
                     </select>
                   </div>
@@ -1482,72 +1426,6 @@ export default function CashFlowPage() {
           </div>
         )}
 
-        {showPettyModal && (
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl shadow-2xl border border-violet-200 w-full max-w-md">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-violet-100 bg-violet-50 rounded-t-2xl">
-                <div>
-                  <h3 className="font-bold text-sm text-violet-950">
-                    {pettyAction === 'fund' ? 'Pendanaan Kas Kecil' : 'Pengembalian Sisa Kas Kecil'}
-                  </h3>
-                  <p className="text-[11px] text-violet-700 mt-1">
-                    {pettyAction === 'fund'
-                      ? 'Dana berpindah dari kas besar ke kas kecil.'
-                      : 'Sisa kas kecil hari ini kembali ke kas besar.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowPettyModal(false)}
-                  className="p-1 hover:bg-violet-100 rounded-lg text-slate-500"
-                  aria-label="Tutup"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <form onSubmit={handleSubmitPettyCash} className="p-6 space-y-4 text-xs">
-                <label className="block font-bold text-slate-700">
-                  Nominal (Rp) *
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={pettyAmount}
-                    onChange={(e) => setPettyAmount(e.target.value)}
-                    className="mt-1 w-full p-2.5 border border-violet-200 rounded-lg"
-                    placeholder="Masukkan nominal"
-                  />
-                </label>
-                <label className="block font-bold text-slate-700">
-                  Tanggal dan waktu *
-                  <input
-                    type="datetime-local"
-                    required
-                    value={pettyDate}
-                    onChange={(e) => setPettyDate(e.target.value)}
-                    className="mt-1 w-full p-2.5 border border-violet-200 rounded-lg"
-                  />
-                </label>
-                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setShowPettyModal(false)}
-                    className="px-4 py-2 bg-slate-100 text-slate-700 rounded-lg font-bold"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="px-4 py-2 bg-violet-700 hover:bg-violet-800 text-white rounded-lg font-bold disabled:opacity-50"
-                  >
-                    {submitting ? 'Menyimpan...' : 'Simpan Transfer'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
       </main>
       {showReconciliation && (
         <PurchaseReconciliationModal onClose={() => setShowReconciliation(false)} />

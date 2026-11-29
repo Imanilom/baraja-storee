@@ -1117,27 +1117,28 @@ async function runTests() {
     'Harga transaksi pembelian masuk ke tren harga dan menjadi dasar nilai waste.'
   );
 
-  // 47. Petty cash is funded, spent, and returned within the same day
+  // 47. Legacy petty-cash payments are counted under physical cash
   const pettyDayStart = new Date();
   pettyDayStart.setHours(0, 0, 0, 0);
   const pettyCashDate = new Date();
+  const pettyDayEnd = new Date(pettyDayStart.getTime() + 86400000 - 1);
+  const cashBeforeLegacyPayments = await cashFlowService.getSummary({
+    startDate: pettyDayStart.toISOString(),
+    endDate: pettyDayEnd.toISOString()
+  });
   await cashFlowService.recordCashIn({
     amount: 1000000000,
     to_account: 'cash',
-    description: 'Saldo awal pengujian kas kecil',
+    description: 'Saldo awal pengujian kas tunai',
     date: pettyCashDate
   }, adminUser);
-  await cashFlowService.recordPettyCashTransfer({
-    amount: 600000,
-    date: pettyCashDate
-  }, adminUser, 'fund');
   await cashFlowService.recordCashOut({
     amount: 100000,
     source_account: 'petty_cash',
-    description: 'Belanja operasional kas kecil',
+    description: 'Belanja operasional tunai lama',
     date: pettyCashDate
   }, adminUser);
-  await purchaseService.createPurchase({
+  const legacyCashPurchase = await purchaseService.createPurchase({
     supplier_id: supplierA._id,
     payment_method: 'cash',
     payment_source: 'petty_cash',
@@ -1148,30 +1149,17 @@ async function runTests() {
       actual_unit_price: 50000
     }]
   }, purchasingUser);
-  await cashFlowService.recordPettyCashTransfer({
-    amount: 450000,
-    date: pettyCashDate
-  }, adminUser, 'return');
-  let excessivePettyCashReturnRejected = false;
-  try {
-    await cashFlowService.recordPettyCashTransfer({
-      amount: 1,
-      date: pettyCashDate
-    }, adminUser, 'return');
-  } catch (error) {
-    excessivePettyCashReturnRejected = error.message.includes('kas kecil');
-  }
   const pettyCashReport = await cashFlowService.getSummary({
     startDate: pettyDayStart.toISOString(),
-    endDate: new Date(pettyDayStart.getTime() + 86400000 - 1).toISOString()
+    endDate: pettyDayEnd.toISOString()
   });
   assert(
-    excessivePettyCashReturnRejected &&
-      pettyCashReport.total_petty_cash_funded === 600000 &&
-      pettyCashReport.total_petty_cash_returned === 450000 &&
-      pettyCashReport.total_purchase_petty_cash === 50000 &&
-      pettyCashReport.current_petty_cash_balance === 0,
-    'Kas kecil dibatasi dana yang benar-benar diterima hari itu, dan sisa kembali ke kas besar.'
+    legacyCashPurchase.payment_source === 'cash' &&
+      pettyCashReport.current_cash_balance === cashBeforeLegacyPayments.current_cash_balance + 999850000 &&
+      pettyCashReport.total_purchase_cash === cashBeforeLegacyPayments.total_purchase_cash + 50000 &&
+      pettyCashReport.total_outflow === cashBeforeLegacyPayments.total_outflow + 150000 &&
+      !Object.prototype.hasOwnProperty.call(pettyCashReport, 'current_petty_cash_balance'),
+    'Pembayaran kas kecil lama dinormalisasi ke saldo kas tunai fisik.'
   );
 
   // 48. Daily inventory reconciliation keeps timestamps and waste trace

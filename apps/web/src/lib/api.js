@@ -255,6 +255,7 @@ export const api = {
     }),
   // Debt management (Purchases / Supplier)
   getDebts: (params = '') => fetchApi(`/purchases/debts${params}`),
+  getSupplierCredits: () => fetchApi('/purchases/supplier-credits'),
   getPurchasePayments: (id) => fetchApi(`/purchases/${id}/payments`),
   recordDebtPayment: (id, data) =>
     fetchApi(`/purchases/${id}/payments`, {
@@ -304,11 +305,6 @@ export const api = {
     }),
   recordCashOut: (data) =>
     fetchApi('/cash-flow/out', {
-      method: 'POST',
-      body: JSON.stringify(data)
-    }),
-  transferPettyCash: (action, data) =>
-    fetchApi(`/cash-flow/petty-cash/${action}`, {
       method: 'POST',
       body: JSON.stringify(data)
     }),

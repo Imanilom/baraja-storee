@@ -62,6 +62,18 @@ class PurchaseController {
     }
   }
 
+  async listSupplierCredits(req, res, next) {
+    try {
+      const credits = await purchaseService.getSupplierCredits();
+      return res.status(200).json({
+        success: true,
+        data: credits
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async downloadDebtReportPdf(req, res, next) {
     try {
       const { startDate, endDate } = req.query;

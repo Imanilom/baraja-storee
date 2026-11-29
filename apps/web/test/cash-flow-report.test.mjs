@@ -11,8 +11,7 @@ test('cash-flow report separates weekly credit purchases, payments, and current 
   const metrics = getCashFlowReportMetrics({
     current_cash_balance: 400,
     current_bank_balance: 600,
-    current_petty_cash_balance: 50,
-    total_liquidity: 1050,
+    total_liquidity: 1000,
     total_purchase: 300,
     total_outflow: 500,
     total_inflow: 200
@@ -28,8 +27,7 @@ test('cash-flow report separates weekly credit purchases, payments, and current 
   assert.deepEqual(metrics, {
     cashBalance: 400,
     bankBalance: 600,
-    pettyCashBalance: 50,
-    totalFunds: 1050,
+    totalFunds: 1000,
     totalPurchases: 300,
     totalOutflow: 500,
     totalInflow: 200,
@@ -67,7 +65,6 @@ test('cash-flow report category filter and Excel-compatible export include selec
     {
       cashBalance: 0,
       bankBalance: 0,
-      pettyCashBalance: 0,
       totalFunds: 0,
       totalInflow: 0,
       totalOutflow: 0,

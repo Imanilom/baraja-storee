@@ -12,7 +12,11 @@ const DebtPaymentSchema = new mongoose.Schema(
     amount: {
       type: Number,
       required: true,
-      min: [1, 'Jumlah pembayaran harus lebih dari 0']
+      min: [0.000001, 'Jumlah pembayaran harus lebih dari 0']
+    },
+    applied_amount: {
+      type: Number,
+      min: 0
     },
     payment_method: {
       type: String,

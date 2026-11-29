@@ -28,10 +28,10 @@ const paymentBadge = (method) => {
 };
 
 const paymentLabel = (method, source) => {
-  if (method === 'cash') return source === 'petty_cash' ? '🪙 Kas Kecil' : '💵 Kas Tunai';
+  if (method === 'cash') return '💵 Kas Tunai';
   if (method === 'transfer') return '🏦 Rekening Bank';
   if (method === 'tempo') {
-    const sourceLabel = source === 'petty_cash' ? 'Kas Kecil' : source === 'bank' ? 'Rekening Bank' : 'Kas Tunai';
+    const sourceLabel = source === 'bank' ? 'Rekening Bank' : 'Kas Tunai';
     return `⏳ Tempo / Hutang (${sourceLabel})`;
   }
   return method;
@@ -149,6 +149,7 @@ export default function TransactionsPage() {
 
   // ---------- Debts State ----------
   const [debts, setDebts] = useState([]);
+  const [supplierCredits, setSupplierCredits] = useState([]);
   const [debtsLoading, setDebtsLoading] = useState(false);
   const [paymentModal, setPaymentModal] = useState(null); // { purchase: {...} }
   const [payAmount, setPayAmount] = useState('');
@@ -176,7 +177,7 @@ export default function TransactionsPage() {
   const [showAllMarketlists, setShowAllMarketlists] = useState(false);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
-  const [paymentSource, setPaymentSource] = useState('cash'); // cash, bank, petty_cash
+  const [paymentSource, setPaymentSource] = useState('cash'); // cash or bank
   const [dueDate, setDueDate] = useState('');
   const [downPayment, setDownPayment] = useState('');
   const [invoiceRef, setInvoiceRef] = useState('');
@@ -372,7 +373,7 @@ export default function TransactionsPage() {
               : 'Lunas',
             paymentSource === 'bank'
               ? 'Rekening Bank'
-              : paymentSource === 'petty_cash' ? 'Kas Kecil' : 'Kas Tunai',
+              : 'Kas Tunai',
             purchase.due_date ? new Date(purchase.due_date).toLocaleDateString('sv-SE') : '',
             Number(purchase.total_actual) || 0,
             Number(purchase.amount_paid) || 0,
@@ -402,8 +403,12 @@ export default function TransactionsPage() {
   const fetchDebts = useCallback(async () => {
     setDebtsLoading(true);
     try {
-      const res = await api.getDebts('?limit=50');
-      setDebts(res.data || []);
+      const [debtsResponse, creditsResponse] = await Promise.all([
+        api.getDebts('?limit=50'),
+        api.getSupplierCredits()
+      ]);
+      setDebts(debtsResponse.data || []);
+      setSupplierCredits(creditsResponse.data || []);
     } catch (e) {
       console.error('Gagal memuat hutang:', e);
     } finally {
@@ -771,9 +776,13 @@ export default function TransactionsPage() {
         }))
       };
 
-      await api.createPurchase(payload);
+      const purchaseResponse = await api.createPurchase(payload);
       fetchPurchases();
       fetchDebts();
+      const creditApplied = Number(purchaseResponse.data?.credit_applied) || 0;
+      const creditMessage = creditApplied > 0
+        ? ` Saldo kredit supplier ${fmt(creditApplied)} otomatis dipotong dari tagihan ini.`
+        : '';
 
       const selectedSup = suppliers.find((s) => s._id === selectedSupplierId);
       const remainingItems = formItems.filter(
@@ -783,7 +792,7 @@ export default function TransactionsPage() {
       if (entryMode === 'marketlist' && remainingItems.length > 0) {
         if (
           confirm(
-            `✅ Transaksi untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat!\n\n` +
+            `✅ Transaksi untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat!${creditMessage}\n\n` +
             `Masih ada ${remainingItems.length} barang di Marketlist ini yang belum dicatat transaksinya.\n\n` +
             `Apakah ingin lanjut mencatat transaksi untuk Supplier berikutnya?`
           )
@@ -800,9 +809,9 @@ export default function TransactionsPage() {
           return;
         }
       } else if (entryMode === 'marketlist') {
-        alert(`✅ Transaksi untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat!\nSemua barang pada Marketlist ini telah selesai ditransaksikan.`);
+        alert(`✅ Transaksi untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat!${creditMessage}\nSemua barang pada Marketlist ini telah selesai ditransaksikan.`);
       } else {
-        alert(`✅ Transaksi manual untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat.`);
+        alert(`✅ Transaksi manual untuk "${selectedSup?.name || 'Supplier'}" berhasil dicatat.${creditMessage}`);
       }
 
       resetForm();
@@ -887,14 +896,17 @@ export default function TransactionsPage() {
     }
     setSubmittingPayment(true);
     try {
-      await api.recordDebtPayment(paymentModal.purchase._id, {
+      const result = await api.recordDebtPayment(paymentModal.purchase._id, {
         amount: Number(payAmount),
         payment_method: payMethod,
         paid_at: payDate,
         reference_number: payRef.trim(),
         notes: payNotes.trim()
       });
-      alert('✅ Pembayaran hutang berhasil dicatat!');
+      const creditAmount = Number(result.data?.supplier_credit?.amount) || 0;
+      alert(creditAmount > 0
+        ? `✅ Pembayaran berhasil. Kelebihan ${fmt(creditAmount)} disimpan sebagai kredit supplier dan otomatis dipotong dari pembelian berikutnya.`
+        : '✅ Pembayaran hutang berhasil dicatat!');
       setPaymentModal(null);
       fetchDebts();
       fetchPurchases();
@@ -933,7 +945,9 @@ export default function TransactionsPage() {
         notes: item.notes || ''
       })),
       payment_method: purchase.payment_method || 'cash',
-      payment_source: purchase.payment_source || (purchase.payment_method === 'transfer' ? 'bank' : 'cash'),
+      payment_source: purchase.payment_source === 'petty_cash'
+        ? 'cash'
+        : purchase.payment_source || (purchase.payment_method === 'transfer' ? 'bank' : 'cash'),
       due_date: purchase.due_date ? purchase.due_date.split('T')[0] : getDefaultDueDate(purchase.purchased_at),
       amount_paid: isTempo ? String(purchase.amount_paid ?? 0) : '0',
       invoice_ref: purchase.invoice_ref || '',
@@ -1743,6 +1757,7 @@ export default function TransactionsPage() {
                               onChange={(e) => setDownPayment(e.target.value)}
                               placeholder="0 = hutang penuh"
                               min="0"
+                              step="any"
                               className="w-full text-xs p-2.5 bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                             />
                             <p className="text-[10px] text-amber-700 mt-0.5">
@@ -1775,16 +1790,6 @@ export default function TransactionsPage() {
                                   />
                                   <span>🏦 Transfer Bank (Rekening)</span>
                                 </label>}
-                                <label className="flex items-center gap-1.5 cursor-pointer font-bold text-slate-800">
-                                  <input
-                                    type="radio"
-                                    name="paymentSource"
-                                    value="petty_cash"
-                                    checked={paymentSource === 'petty_cash'}
-                                    onChange={(e) => setPaymentSource(e.target.value)}
-                                  />
-                                  <span>🪙 Kas Kecil</span>
-                                </label>
                               </div>
                             </div>
                           )}
@@ -2382,10 +2387,16 @@ export default function TransactionsPage() {
                     type="number"
                     value={payAmount}
                     onChange={(e) => setPayAmount(e.target.value)}
-                    max={paymentModal.purchase.amount_remaining}
-                    min="1"
+                    step="any"
+                    min="0.000001"
                     className="w-full text-sm p-2.5 border-2 border-green-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500 font-bold"
                   />
+                  {Number(payAmount) > Number(paymentModal.purchase.amount_remaining) && (
+                    <p className="mt-1 text-xs font-semibold text-amber-800">
+                      Kelebihan {fmt(Number(payAmount) - Number(paymentModal.purchase.amount_remaining))}
+                      {' '}akan menjadi kredit supplier dan otomatis dipotong dari pembelian berikutnya.
+                    </p>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -2724,16 +2735,6 @@ export default function TransactionsPage() {
                               />
                               <span>🏦 Transfer Bank (Rekening)</span>
                             </label>
-                            <label className="flex items-center gap-1.5 cursor-pointer font-bold text-slate-800">
-                              <input
-                                type="radio"
-                                name="editPaymentSource"
-                                value="petty_cash"
-                                checked={editForm.payment_source === 'petty_cash'}
-                                onChange={(e) => setEditForm({ ...editForm, payment_source: e.target.value })}
-                              />
-                              <span>🪙 Kas Kecil</span>
-                            </label>
                           </div>
                         </div>
                       )}
@@ -2844,7 +2845,7 @@ export default function TransactionsPage() {
                           </span>
                           {p.payment_method === 'tempo' && p.amount_paid > 0 && (
                             <p className="text-[9px] text-slate-500 mt-0.5">
-                              DP via {p.payment_source === 'bank' ? '🏦 Rekening Bank' : p.payment_source === 'petty_cash' ? '🪙 Kas Kecil' : '💵 Kas Tunai'}
+                              DP via {p.payment_source === 'bank' ? '🏦 Rekening Bank' : '💵 Kas Tunai'}
                             </p>
                           )}
                         </td>
@@ -2920,7 +2921,41 @@ export default function TransactionsPage() {
             )}
           </div>
         ) : (
-          /* ===== DEBTS TAB ===== */
+          <>
+            {supplierCredits.length > 0 && (
+              <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-sm text-blue-950">Kredit Kelebihan Bayar Supplier</h3>
+                    <p className="mt-1 text-[11px] text-blue-800">
+                      Saldo ini otomatis mengurangi pembelian berikutnya dari supplier yang sama.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-black text-blue-900">
+                    Tersedia {fmt(supplierCredits.reduce(
+                      (sum, credit) => sum + (Number(credit.remaining_amount) || 0),
+                      0
+                    ))}
+                  </span>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {supplierCredits.map((credit) => (
+                    <div key={credit._id} className="rounded-xl border border-blue-100 bg-white p-3 text-xs">
+                      <p className="font-bold text-slate-900">{credit.supplier_id?.name || 'Supplier'}</p>
+                      <p className="mt-1 text-slate-500">
+                        Asal: {credit.source_purchase_id?.invoice_ref ||
+                          credit.source_purchase_number ||
+                          credit.source_purchase_id?.purchase_number ||
+                          '-'}
+                      </p>
+                      <p className="mt-2 font-black text-blue-800">
+                        Sisa kredit {fmt(credit.remaining_amount)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <h3 className="font-bold text-sm text-slate-800 flex items-center gap-2">
@@ -2995,6 +3030,7 @@ export default function TransactionsPage() {
               </table>
             </div>
           </div>
+          </>
         )}
       </main>
     </div>

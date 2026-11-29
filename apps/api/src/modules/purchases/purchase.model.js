@@ -50,6 +50,11 @@ const PurchaseSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    credit_applied: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
     // Sisa hutang (otomatis dihitung: total_actual - amount_paid)
     amount_remaining: {
       type: Number,

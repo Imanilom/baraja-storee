@@ -28,6 +28,12 @@ router.get(
 );
 
 router.get(
+  '/supplier-credits',
+  authorize(ROLES.ADMIN, ROLES.PURCHASING, ROLES.ACCOUNTING, ROLES.MANAGEMENT, ROLES.LEADER),
+  purchaseController.listSupplierCredits
+);
+
+router.get(
   '/daily-summary',
   authorize(ROLES.ADMIN, ROLES.PURCHASING, ROLES.ACCOUNTING, ROLES.MANAGEMENT, ROLES.RECEIVER, ROLES.LEADER, ROLES.STAFF),
   purchaseController.dailySummary

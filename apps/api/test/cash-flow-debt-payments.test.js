@@ -98,23 +98,23 @@ const run = async () => {
     };
     const summary = await cashFlowService.getSummary(dateRange);
     assert.strictEqual(summary.total_purchase_bank, 600);
-    assert.strictEqual(summary.total_purchase_petty_cash, 100);
+    assert.strictEqual(summary.total_purchase_cash, 100);
     assert.strictEqual(summary.total_debt_payment_bank, 400);
     assert.strictEqual(summary.total_debt_payment_cash, 200);
     assert.strictEqual(summary.current_bank_balance, -1000);
-    assert.strictEqual(summary.current_cash_balance, -200);
-    assert.strictEqual(summary.current_petty_cash_balance, -100);
-    assert.strictEqual(await cashFlowService.getPettyCashDayBalance(purchaseDate), -100);
+    assert.strictEqual(summary.current_cash_balance, -300);
+    assert.strictEqual(summary.total_liquidity, -1300);
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(summary, 'current_petty_cash_balance'), false);
 
     const deposit = await cashFlowService.recordCashDeposit({
-      amount: 150,
+      amount: 150.25,
       description: 'Setor tunai ke rekening bank',
       reference_number: 'SETOR-001',
       date: purchaseDate
     });
     const summaryWithDeposit = await cashFlowService.getSummary(dateRange);
-    assert.strictEqual(summaryWithDeposit.current_bank_balance, summary.current_bank_balance + 150);
-    assert.strictEqual(summaryWithDeposit.current_cash_balance, summary.current_cash_balance - 150);
+    assert.strictEqual(summaryWithDeposit.current_bank_balance, summary.current_bank_balance + 150.25);
+    assert.strictEqual(summaryWithDeposit.current_cash_balance, summary.current_cash_balance - 150.25);
     assert.strictEqual(summaryWithDeposit.total_inflow, summary.total_inflow);
     assert.strictEqual(
       summaryWithDeposit.current_bank_balance + summaryWithDeposit.current_cash_balance,

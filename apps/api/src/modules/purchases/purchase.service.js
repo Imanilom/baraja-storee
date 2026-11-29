@@ -2,6 +2,7 @@ const Purchase = require('./purchase.model');
 const mongoose = require('mongoose');
 const PurchaseItem = require('./purchase-item.model');
 const DebtPayment = require('./debt-payment.model');
+const SupplierCredit = require('./supplier-credit.model');
 const Marketlist = require('../marketlists/marketlist.model');
 const MarketlistItem = require('../marketlists/marketlist-item.model');
 const Supplier = require('../suppliers/supplier.model');
@@ -9,7 +10,6 @@ const Product = require('../products/product.model');
 const ActivityLog = require('../audit/activity-log.model');
 const invoiceService = require('../invoices/invoice.service');
 const receivingService = require('../receiving/receiving.service');
-const cashFlowService = require('../cash-flow/cash-flow.service');
 const { buildDateRangeFilter } = require('../../utils/date-range');
 const {
   PURCHASE_STATUS,
@@ -31,6 +31,81 @@ class PurchaseService {
       : 0;
     const seq = String(lastSequence + 1).padStart(4, '0');
     return `${prefix}-${seq}`;
+  }
+
+  async applySupplierCredits({
+    supplierId,
+    purchaseId,
+    purchaseNumber,
+    maxAmount,
+    appliedAt
+  }) {
+    let remainingToApply = Number(maxAmount) || 0;
+    if (remainingToApply <= 0) return 0;
+
+    const credits = await SupplierCredit.find({
+      supplier_id: supplierId,
+      remaining_amount: { $gt: 0 },
+      paid_at: { $lte: new Date(appliedAt) }
+    })
+      .sort({ paid_at: 1, createdAt: 1, _id: 1 })
+      .select('_id remaining_amount')
+      .lean();
+    let appliedTotal = 0;
+
+    try {
+      for (const credit of credits) {
+        const amount = Math.min(Number(credit.remaining_amount) || 0, remainingToApply);
+        if (amount <= 0) continue;
+
+        const updatedCredit = await SupplierCredit.findOneAndUpdate(
+          { _id: credit._id, remaining_amount: { $gte: amount } },
+          {
+            $inc: { remaining_amount: -amount },
+            $push: {
+              applications: {
+                purchase_id: purchaseId,
+                purchase_number: purchaseNumber,
+                amount,
+                applied_at: new Date(appliedAt)
+              }
+            }
+          },
+          { new: true }
+        );
+        if (!updatedCredit) {
+          throw new Error('Saldo kredit supplier berubah saat dipakai. Silakan ulangi transaksi.');
+        }
+
+        appliedTotal += amount;
+        remainingToApply -= amount;
+        if (remainingToApply <= 1e-9) break;
+      }
+      return appliedTotal;
+    } catch (error) {
+      await this.restoreSupplierCreditApplications(purchaseId);
+      throw error;
+    }
+  }
+
+  async restoreSupplierCreditApplications(purchaseId) {
+    const credits = await SupplierCredit.find({
+      'applications.purchase_id': purchaseId
+    }).select('_id applications').lean();
+
+    for (const credit of credits) {
+      const application = credit.applications.find(
+        (entry) => entry.purchase_id.toString() === purchaseId.toString()
+      );
+      if (!application) continue;
+      await SupplierCredit.updateOne(
+        { _id: credit._id, 'applications.purchase_id': purchaseId },
+        {
+          $inc: { remaining_amount: application.amount },
+          $pull: { applications: { purchase_id: purchaseId } }
+        }
+      );
+    }
   }
 
   async createPurchase(data, user) {
@@ -57,8 +132,6 @@ class PurchaseService {
 
     const supplier = await Supplier.findById(supplier_id);
     if (!supplier) throw new Error('Supplier tidak ditemukan.');
-
-    const purchaseNumber = await this.generatePurchaseNumber();
 
     // Calculate total actual
     let totalActual = 0;
@@ -103,30 +176,49 @@ class PurchaseService {
       });
     }
 
-    // Determine payment status
-    let paymentStatus;
-    let amountPaid = 0;
+    const requestedDownPayment = payment_method === 'tempo'
+      ? Number(amountPaidInput) || 0
+      : totalActual;
+    if (!Number.isFinite(requestedDownPayment) || requestedDownPayment < 0) {
+      throw new Error('Nominal uang muka tidak valid.');
+    }
+    let amountPaid = Math.min(requestedDownPayment, totalActual);
 
-    if (payment_method === 'tempo') {
-      // Hutang: bisa belum bayar sama sekali, atau bayar sebagian
-      amountPaid = Number(amountPaidInput) || 0;
-      if (amountPaid <= 0) {
-        paymentStatus = PAYMENT_STATUS.UNPAID;
-      } else if (amountPaid >= totalActual) {
-        paymentStatus = PAYMENT_STATUS.PAID;
-        amountPaid = totalActual;
-      } else {
-        paymentStatus = PAYMENT_STATUS.PARTIAL;
-      }
-    } else {
-      // Cash / transfer: langsung lunas
-      paymentStatus = PAYMENT_STATUS.PAID;
-      amountPaid = totalActual;
+    const requestedPaymentSource = payment_source || (payment_method === 'transfer' ? 'bank' : 'cash');
+    const resolvedPaymentSource = requestedPaymentSource === 'petty_cash'
+      ? 'cash'
+      : requestedPaymentSource;
+    if (!['cash', 'bank'].includes(resolvedPaymentSource)) {
+      throw new Error('Sumber pembayaran tidak valid.');
+    }
+    if (payment_method === 'transfer' && resolvedPaymentSource !== 'bank') {
+      throw new Error('Pembayaran transfer harus menggunakan rekening bank.');
+    }
+    if (payment_method === 'cash' && resolvedPaymentSource !== 'cash') {
+      throw new Error('Pembayaran tunai harus menggunakan kas tunai.');
     }
 
-    const amountRemaining = totalActual - amountPaid;
+    const purchaseNumber = await this.generatePurchaseNumber();
+    const purchaseId = new mongoose.Types.ObjectId();
+    const creditApplied = await this.applySupplierCredits({
+      supplierId: supplier_id,
+      purchaseId,
+      purchaseNumber,
+      maxAmount: payment_method === 'tempo'
+        ? Math.max(0, totalActual - amountPaid)
+        : totalActual,
+      appliedAt: purchased_at
+    });
+    if (payment_method !== 'tempo') {
+      amountPaid = Math.max(0, totalActual - creditApplied);
+    }
 
-    // Check if already overdue on creation
+    const amountRemaining = Math.max(0, totalActual - amountPaid - creditApplied);
+    let paymentStatus = amountRemaining <= 1e-9
+      ? PAYMENT_STATUS.PAID
+      : amountPaid > 0 || creditApplied > 0
+        ? PAYMENT_STATUS.PARTIAL
+        : PAYMENT_STATUS.UNPAID;
     if (
       due_date &&
       paymentStatus !== PAYMENT_STATUS.PAID &&
@@ -135,46 +227,46 @@ class PurchaseService {
       paymentStatus = PAYMENT_STATUS.OVERDUE;
     }
 
-    const resolvedPaymentSource = payment_source || (payment_method === 'transfer' ? 'bank' : 'cash');
-    if (!['cash', 'bank', 'petty_cash'].includes(resolvedPaymentSource)) {
-      throw new Error('Sumber pembayaran tidak valid.');
-    }
-    if (payment_method === 'transfer' && resolvedPaymentSource !== 'bank') {
-      throw new Error('Pembayaran transfer harus menggunakan rekening bank.');
-    }
-    if (payment_method === 'cash' && !['cash', 'petty_cash'].includes(resolvedPaymentSource)) {
-      throw new Error('Pembayaran tunai harus menggunakan kas besar atau kas kecil.');
-    }
-    if (resolvedPaymentSource === 'petty_cash') {
-      const paidFromPettyCash = payment_method === 'tempo' ? amountPaid : totalActual;
-      await cashFlowService.ensurePettyCashAvailable(paidFromPettyCash, purchased_at);
+    let purchase;
+    try {
+      purchase = await Purchase.create({
+        _id: purchaseId,
+        purchase_number: purchaseNumber,
+        marketlist_id,
+        supplier_id,
+        invoice_ref,
+        payment_method,
+        payment_source: resolvedPaymentSource,
+        payment_status: paymentStatus,
+        due_date: payment_method === 'tempo' && due_date ? new Date(due_date) : null,
+        amount_paid: amountPaid,
+        credit_applied: creditApplied,
+        amount_remaining: amountRemaining,
+        purchased_by: user?._id,
+        purchased_at: new Date(purchased_at),
+        total_actual: totalActual,
+        receipt_attachment,
+        notes,
+        status: PURCHASE_STATUS.VERIFIED
+      });
+    } catch (error) {
+      await this.restoreSupplierCreditApplications(purchaseId);
+      throw error;
     }
 
-    const purchase = await Purchase.create({
-      purchase_number: purchaseNumber,
-      marketlist_id,
-      supplier_id,
-      invoice_ref,
-      payment_method,
-      payment_source: resolvedPaymentSource,
-      payment_status: paymentStatus,
-      due_date: payment_method === 'tempo' && due_date ? new Date(due_date) : null,
-      amount_paid: amountPaid,
-      amount_remaining: amountRemaining,
-      purchased_by: user?._id,
-      purchased_at: new Date(purchased_at),
-      total_actual: totalActual,
-      receipt_attachment,
-      notes,
-      status: PURCHASE_STATUS.VERIFIED
-    });
-
-    const createdItems = await PurchaseItem.insertMany(
-      itemsToInsert.map((it) => ({
-        ...it,
-        purchase_id: purchase._id
-      }))
-    );
+    let createdItems;
+    try {
+      createdItems = await PurchaseItem.insertMany(
+        itemsToInsert.map((it) => ({
+          ...it,
+          purchase_id: purchase._id
+        }))
+      );
+    } catch (error) {
+      await Purchase.findByIdAndDelete(purchase._id);
+      await this.restoreSupplierCreditApplications(purchaseId);
+      throw error;
+    }
     if (marketlist_id) {
       await Marketlist.findByIdAndUpdate(marketlist_id, {
         $set: { purchase_tracking_started: true }
@@ -186,6 +278,7 @@ class PurchaseService {
       await DebtPayment.create({
         purchase_id: purchase._id,
         amount: amountPaid,
+        applied_amount: amountPaid,
         payment_method: resolvedPaymentSource === 'bank' ? 'transfer' : 'cash',
         paid_at: new Date(purchased_at),
         notes: 'Uang muka / DP saat transaksi',
@@ -261,38 +354,73 @@ class PurchaseService {
 
     const { amount, payment_method = 'transfer', paid_at, reference_number, attachment, notes } = paymentData;
     const payAmount = Number(amount);
-    if (!payAmount || payAmount <= 0) throw new Error('Jumlah pembayaran harus lebih dari 0.');
-    if (payAmount > purchase.amount_remaining) {
-      throw new Error(
-        `Jumlah pembayaran (Rp ${payAmount.toLocaleString('id-ID')}) melebihi sisa hutang (Rp ${purchase.amount_remaining.toLocaleString('id-ID')}).`
+    if (!Number.isFinite(payAmount) || payAmount <= 0) {
+      throw new Error('Jumlah pembayaran harus lebih dari 0.');
+    }
+    if (!['cash', 'transfer'].includes(payment_method)) {
+      throw new Error('Metode pembayaran tidak valid.');
+    }
+
+    const paidAt = paid_at ? new Date(paid_at) : new Date();
+    const outstanding = Number(purchase.amount_remaining) || 0;
+    if (outstanding <= 0) throw new Error('Transaksi ini sudah lunas.');
+    const appliedAmount = Math.min(payAmount, outstanding);
+    const creditAmount = Math.max(0, payAmount - appliedAmount);
+    const newAmountRemaining = Math.max(0, outstanding - appliedAmount);
+    const newAmountPaid = (Number(purchase.amount_paid) || 0) + appliedAmount;
+    const newStatus = newAmountRemaining <= 1e-9
+      ? PAYMENT_STATUS.PAID
+      : PAYMENT_STATUS.PARTIAL;
+
+    let debtPayment;
+    let supplierCredit;
+    try {
+      debtPayment = await DebtPayment.create({
+        purchase_id: purchaseId,
+        amount: payAmount,
+        applied_amount: appliedAmount,
+        payment_method,
+        paid_at: paidAt,
+        reference_number: reference_number || '',
+        attachment: attachment || '',
+        notes: notes || '',
+        recorded_by: user?._id
+      });
+
+      if (creditAmount > 0) {
+        supplierCredit = await SupplierCredit.create({
+          supplier_id: purchase.supplier_id?._id || purchase.supplier_id,
+          source_purchase_id: purchase._id,
+          source_purchase_number: purchase.purchase_number,
+          amount: creditAmount,
+          remaining_amount: creditAmount,
+          payment_method,
+          paid_at: paidAt,
+          reference_number: reference_number || '',
+          notes: notes || '',
+          recorded_by: user?._id
+        });
+      }
+
+      const updated = await Purchase.findOneAndUpdate(
+        { _id: purchaseId, amount_remaining: outstanding },
+        {
+          $inc: { amount_paid: appliedAmount },
+          $set: {
+            amount_remaining: newAmountRemaining,
+            payment_status: newStatus
+          }
+        },
+        { new: true }
       );
+      if (!updated) {
+        throw new Error('Sisa hutang berubah saat pembayaran diproses. Muat ulang lalu coba kembali.');
+      }
+    } catch (error) {
+      if (supplierCredit) await SupplierCredit.deleteOne({ _id: supplierCredit._id });
+      if (debtPayment) await DebtPayment.deleteOne({ _id: debtPayment._id });
+      throw error;
     }
-
-    const debtPayment = await DebtPayment.create({
-      purchase_id: purchaseId,
-      amount: payAmount,
-      payment_method,
-      paid_at: paid_at ? new Date(paid_at) : new Date(),
-      reference_number: reference_number || '',
-      attachment: attachment || '',
-      notes: notes || '',
-      recorded_by: user?._id
-    });
-
-    const newAmountPaid = purchase.amount_paid + payAmount;
-    const newAmountRemaining = purchase.total_actual - newAmountPaid;
-    let newStatus;
-    if (newAmountRemaining <= 0) {
-      newStatus = PAYMENT_STATUS.PAID;
-    } else {
-      newStatus = PAYMENT_STATUS.PARTIAL;
-    }
-
-    await Purchase.findByIdAndUpdate(purchaseId, {
-      amount_paid: newAmountPaid,
-      amount_remaining: Math.max(0, newAmountRemaining),
-      payment_status: newStatus
-    });
 
     await ActivityLog.create({
       user_id: user?._id,
@@ -303,6 +431,8 @@ class PurchaseService {
         purchase_number: purchase.purchase_number,
         supplier_name: purchase.supplier_id?.name || '',
         amount_paid: payAmount,
+        amount_applied: appliedAmount,
+        supplier_credit_created: creditAmount,
         new_total_paid: newAmountPaid,
         new_remaining: Math.max(0, newAmountRemaining),
         payment_status: newStatus
@@ -315,6 +445,7 @@ class PurchaseService {
 
     return {
       debt_payment: debtPayment,
+      supplier_credit: supplierCredit || null,
       purchase: updatedPurchase
     };
   }
@@ -325,6 +456,14 @@ class PurchaseService {
       .populate('recorded_by', 'name')
       .sort({ paid_at: 1 });
     return payments;
+  }
+
+  async getSupplierCredits() {
+    return SupplierCredit.find({ remaining_amount: { $gt: 0 } })
+      .populate('supplier_id', 'name code')
+      .populate('source_purchase_id', 'purchase_number invoice_ref')
+      .sort({ paid_at: -1, createdAt: -1 })
+      .lean();
   }
 
   // Get list of outstanding debts (unpaid/partial/overdue)
@@ -429,7 +568,7 @@ class PurchaseService {
     const dateFilter = { $gte: start, $lt: end };
     const [purchases, payments] = await Promise.all([
       Purchase.find({ purchased_at: dateFilter })
-        .select('_id payment_method total_actual amount_remaining')
+        .select('_id payment_method total_actual credit_applied amount_remaining')
         .lean(),
       DebtPayment.find({ paid_at: dateFilter })
         .select('purchase_id amount')
@@ -446,7 +585,12 @@ class PurchaseService {
 
     const cashOutFromPurchases = purchases.reduce(
       (total, purchase) => total + (
-        purchase.payment_method === 'tempo' ? 0 : Number(purchase.total_actual) || 0
+        purchase.payment_method === 'tempo'
+          ? 0
+          : Math.max(
+            0,
+            (Number(purchase.total_actual) || 0) - (Number(purchase.credit_applied) || 0)
+          )
       ),
       0
     );
@@ -552,12 +696,6 @@ class PurchaseService {
   async updatePurchase(id, data, user) {
     const purchase = await Purchase.findById(id);
     if (!purchase) throw new Error('Transaksi pembelian tidak ditemukan.');
-    const previousPaymentSource = purchase.payment_source;
-    const previousPaymentMethod = purchase.payment_method;
-    const previousPurchasedAt = new Date(purchase.purchased_at);
-    const previousPettyCashAmount = previousPaymentMethod === 'tempo'
-      ? Number(purchase.amount_paid) || 0
-      : Number(purchase.total_actual) || 0;
 
     const {
       marketlist_id,
@@ -570,6 +708,19 @@ class PurchaseService {
       amount_paid: amountPaidInput,
       notes
     } = data;
+    if (
+      Number(purchase.credit_applied) > 0 &&
+      (
+        Object.prototype.hasOwnProperty.call(data, 'items') ||
+        (supplier_id && supplier_id.toString() !== purchase.supplier_id.toString()) ||
+        (payment_method && payment_method !== purchase.payment_method) ||
+        (payment_source && payment_source !== purchase.payment_source) ||
+        Object.prototype.hasOwnProperty.call(data, 'amount_paid') ||
+        Object.prototype.hasOwnProperty.call(data, 'purchased_at')
+      )
+    ) {
+      throw new Error('Transaksi dengan kredit supplier yang sudah diterapkan tidak dapat mengubah rincian pembelian, tanggal, pembayaran, atau supplier.');
+    }
 
     const previousMarketlistId = purchase.marketlist_id?.toString() || null;
     const marketlistWasProvided = Object.prototype.hasOwnProperty.call(data, 'marketlist_id');
@@ -669,7 +820,7 @@ class PurchaseService {
     if (notes !== undefined) purchase.notes = notes;
 
     if (payment_source) {
-      purchase.payment_source = payment_source;
+      purchase.payment_source = payment_source === 'petty_cash' ? 'cash' : payment_source;
     } else if (payment_method) {
       purchase.payment_source = payment_method === 'transfer' ? 'bank' : 'cash';
     }
@@ -681,19 +832,26 @@ class PurchaseService {
     if (targetPaymentMethod === 'tempo') {
       // Check existing debt payments if any
       const existingPayments = await DebtPayment.find({ purchase_id: id });
-      const existingPaymentsTotal = existingPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
+      const existingPaymentsTotal = existingPayments.reduce(
+        (sum, p) => sum + (Number(p.applied_amount ?? p.amount) || 0),
+        0
+      );
 
       let amountPaid = amountPaidInput !== undefined ? Number(amountPaidInput) : existingPaymentsTotal;
       if (isNaN(amountPaid) || amountPaid < 0) amountPaid = 0;
+      const creditApplied = Number(purchase.credit_applied) || 0;
+      amountPaid = Math.min(amountPaid, Math.max(0, purchase.total_actual - creditApplied));
 
       let paymentStatus;
       if (amountPaid <= 0) {
-        paymentStatus = PAYMENT_STATUS.UNPAID;
-        amountPaid = 0;
-      } else if (amountPaid >= purchase.total_actual) {
+        paymentStatus = creditApplied > 0
+          ? PAYMENT_STATUS.PARTIAL
+          : PAYMENT_STATUS.UNPAID;
+      }
+      const amountRemaining = Math.max(0, purchase.total_actual - amountPaid - creditApplied);
+      if (amountRemaining <= 1e-9) {
         paymentStatus = PAYMENT_STATUS.PAID;
-        amountPaid = purchase.total_actual;
-      } else {
+      } else if (amountPaid > 0 || creditApplied > 0) {
         paymentStatus = PAYMENT_STATUS.PARTIAL;
       }
 
@@ -706,35 +864,29 @@ class PurchaseService {
       purchase.payment_status = paymentStatus;
       purchase.due_date = targetDueDate || null;
       purchase.amount_paid = amountPaid;
-      purchase.amount_remaining = Math.max(0, purchase.total_actual - amountPaid);
+      purchase.amount_remaining = amountRemaining;
     } else {
       // Cash / Transfer: Lunas
       purchase.payment_status = PAYMENT_STATUS.PAID;
       purchase.due_date = null;
-      purchase.amount_paid = purchase.total_actual;
+      purchase.amount_paid = Math.max(
+        0,
+        purchase.total_actual - (Number(purchase.credit_applied) || 0)
+      );
       purchase.amount_remaining = 0;
     }
 
-    if (!['cash', 'bank', 'petty_cash'].includes(purchase.payment_source)) {
+    if (purchase.payment_source === 'petty_cash') {
+      purchase.payment_source = 'cash';
+    }
+    if (!['cash', 'bank'].includes(purchase.payment_source)) {
       throw new Error('Sumber pembayaran tidak valid.');
     }
     if (targetPaymentMethod === 'transfer' && purchase.payment_source !== 'bank') {
       throw new Error('Pembayaran transfer harus menggunakan rekening bank.');
     }
-    if (targetPaymentMethod === 'cash' && !['cash', 'petty_cash'].includes(purchase.payment_source)) {
-      throw new Error('Pembayaran tunai harus menggunakan kas besar atau kas kecil.');
-    }
-    if (purchase.payment_source === 'petty_cash') {
-      let available = await cashFlowService.getPettyCashBalance(purchase.purchased_at);
-      if (previousPaymentSource === 'petty_cash' && previousPurchasedAt <= purchase.purchased_at) {
-        available += previousPettyCashAmount;
-      }
-      const requiredAmount = targetPaymentMethod === 'tempo'
-        ? Number(purchase.amount_paid) || 0
-        : Number(purchase.total_actual) || 0;
-      if (requiredAmount > available + 1e-9) {
-        throw new Error(`Saldo kas kecil tidak cukup. Saldo tersedia ${Math.max(0, available)}.`);
-      }
+    if (targetPaymentMethod === 'cash' && purchase.payment_source !== 'cash') {
+      throw new Error('Pembayaran tunai harus menggunakan kas tunai.');
     }
 
     await purchase.save();
@@ -828,8 +980,12 @@ class PurchaseService {
   async deletePurchase(id, user) {
     const purchase = await Purchase.findById(id);
     if (!purchase) throw new Error('Transaksi pembelian tidak ditemukan.');
+    if (await SupplierCredit.exists({ source_purchase_id: purchase._id })) {
+      throw new Error('Transaksi memiliki saldo kelebihan bayar. Selesaikan atau koreksi kredit supplier sebelum menghapusnya.');
+    }
 
     // Delete associated purchase items and debt payments
+    await this.restoreSupplierCreditApplications(purchase._id);
     await PurchaseItem.deleteMany({ purchase_id: id });
     await DebtPayment.deleteMany({ purchase_id: id });
     await Purchase.findByIdAndDelete(id);

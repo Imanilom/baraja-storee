@@ -22,6 +22,7 @@ require('../modules/audit/activity-log.model');
 require('../modules/purchases/purchase.model');
 require('../modules/purchases/purchase-item.model');
 require('../modules/purchases/debt-payment.model');
+require('../modules/purchases/supplier-credit.model');
 require('../modules/overheads/overhead.model');
 require('../modules/overheads/overhead-payment.model');
 require('../modules/waste/waste.model');
