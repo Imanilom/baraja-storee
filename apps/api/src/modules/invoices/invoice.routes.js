@@ -12,6 +12,11 @@ router.use(authenticate);
 // PDF download routes support direct viewing/downloading in browser (window.open or direct URL).
 router.get('/weekly-summary', invoiceController.weeklySummary);
 router.get('/weekly-pdf', invoiceController.downloadWeeklyPdf);
+router.post(
+  '/weekly-credits',
+  authorize(ROLES.ADMIN, ROLES.ACCOUNTING, ROLES.MANAGEMENT),
+  invoiceController.recordWeeklyCredit
+);
 router.get('/:id/pdf', invoiceController.downloadPdf);
 
 // List & view invoices

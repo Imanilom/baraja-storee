@@ -1,8 +1,36 @@
 const invoiceService = require('./invoice.service');
 const invoicePdfService = require('./invoice-pdf.service');
+const invoicePeriodCreditService = require('./invoice-period-credit.service');
 const overheadService = require('../overheads/overhead.service');
 const purchaseService = require('../purchases/purchase.service');
 const { sendSuccess, sendError, sendPaginated } = require('../../utils/response');
+
+const getWeeklyBillingData = async (startDate, endDate) => {
+  const [invoices, overheadSummary, purchaseSummary] = await Promise.all([
+    invoiceService.getInvoicesForWeek(startDate, endDate),
+    overheadService.getOverheadSummary({ startDate, endDate }),
+    purchaseService.getPurchases({ startDate, endDate, limit: 1 })
+  ]);
+  const purchaseTotal = Number(purchaseSummary.total_amount) || 0;
+  const overheadTotal = Number(overheadSummary.total_expense) || 0;
+  const grossTotal = purchaseTotal + overheadTotal;
+  const creditApplication = await invoicePeriodCreditService.applyCreditsToWeek(
+    startDate,
+    endDate,
+    grossTotal
+  );
+  const sourceCredit = await invoicePeriodCreditService.getSourceCredit(startDate, endDate);
+
+  return {
+    invoices,
+    purchaseTotal,
+    overheadTotal,
+    grossTotal,
+    creditApplied: creditApplication.applied_amount,
+    creditBalance: creditApplication.remaining_balance,
+    sourceCredit
+  };
+};
 
 class InvoiceController {
   async list(req, res) {
@@ -90,12 +118,8 @@ class InvoiceController {
   async downloadWeeklyPdf(req, res) {
     try {
       const { startDate, endDate } = req.query;
-      const [invoices, overheadSummary, purchaseSummary] = await Promise.all([
-        invoiceService.getInvoicesForWeek(startDate, endDate),
-        overheadService.getOverheadSummary({ startDate, endDate }),
-        purchaseService.getPurchases({ startDate, endDate, limit: 1 })
-      ]);
-      if (invoices.length === 0 && !purchaseSummary.total_amount && !overheadSummary.total_expense) {
+      const weekly = await getWeeklyBillingData(startDate, endDate);
+      if (weekly.invoices.length === 0 && !weekly.purchaseTotal && !weekly.overheadTotal) {
         return sendError(res, 'No invoices found for the selected week', null, 404);
       }
 
@@ -105,11 +129,15 @@ class InvoiceController {
         `inline; filename="invoice-mingguan-${startDate}-${endDate}.pdf"`
       );
       invoicePdfService.generateInvoicesPdf(
-        invoices,
+        weekly.invoices,
         res,
         { startDate, endDate },
-        overheadSummary.total_expense,
-        purchaseSummary.total_amount
+        weekly.overheadTotal,
+        weekly.purchaseTotal,
+        {
+          applied_amount: weekly.creditApplied,
+          remaining_balance: weekly.creditBalance
+        }
       );
     } catch (error) {
       return sendError(
@@ -124,24 +152,22 @@ class InvoiceController {
   async weeklySummary(req, res) {
     try {
       const { startDate, endDate } = req.query;
-      const [invoices, overheadSummary, purchaseSummary] = await Promise.all([
-        invoiceService.getInvoicesForWeek(startDate, endDate),
-        overheadService.getOverheadSummary({ startDate, endDate }),
-        purchaseService.getPurchases({ startDate, endDate, limit: 1 })
-      ]);
-      const invoiceTotal = invoices.reduce(
+      const weekly = await getWeeklyBillingData(startDate, endDate);
+      const invoiceTotal = weekly.invoices.reduce(
         (total, invoice) => total + (Number(invoice.grand_total) || 0),
         0
       );
-      const purchaseTotal = Number(purchaseSummary.total_amount) || 0;
-      const overheadTotal = Number(overheadSummary.total_expense) || 0;
       return sendSuccess(res, 'Weekly invoice summary retrieved', {
-        invoice_count: invoices.length,
+        invoice_count: weekly.invoices.length,
         invoice_total: invoiceTotal,
-        purchase_total: purchaseTotal,
-        invoice_difference: purchaseTotal - invoiceTotal,
-        overhead_total: overheadTotal,
-        total_amount: purchaseTotal + overheadTotal
+        purchase_total: weekly.purchaseTotal,
+        invoice_difference: weekly.purchaseTotal - invoiceTotal,
+        overhead_total: weekly.overheadTotal,
+        gross_total: weekly.grossTotal,
+        credit_applied: weekly.creditApplied,
+        credit_balance: weekly.creditBalance,
+        source_credit: weekly.sourceCredit,
+        total_amount: Math.max(0, weekly.grossTotal - weekly.creditApplied)
       });
     } catch (error) {
       return sendError(
@@ -149,6 +175,20 @@ class InvoiceController {
         'Failed to retrieve weekly invoice summary',
         error.message,
         error.statusCode || 500
+      );
+    }
+  }
+
+  async recordWeeklyCredit(req, res) {
+    try {
+      const credit = await invoicePeriodCreditService.recordCredit(req.body, req.user);
+      return sendSuccess(res, 'Kelebihan bayar mitra berhasil dicatat', credit, 201);
+    } catch (error) {
+      return sendError(
+        res,
+        'Gagal mencatat kelebihan bayar mitra',
+        error.message,
+        error.statusCode || 400
       );
     }
   }

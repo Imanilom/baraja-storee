@@ -53,6 +53,9 @@ export default function InvoicesPage() {
   const [weeklySummary, setWeeklySummary] = useState(null);
   const [weeklySummaryLoading, setWeeklySummaryLoading] = useState(false);
   const [weeklySummaryError, setWeeklySummaryError] = useState('');
+  const [weeklyCreditAmount, setWeeklyCreditAmount] = useState('');
+  const [weeklyCreditReference, setWeeklyCreditReference] = useState('');
+  const [recordingWeeklyCredit, setRecordingWeeklyCredit] = useState(false);
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -169,6 +172,38 @@ export default function InvoicesPage() {
   const handleDownloadDebtPdf = () => {
     const { startDate, endDate } = invoiceDateRange;
     window.open(api.getDebtReportPdfUrl(startDate, endDate), '_blank');
+  };
+
+  const handleRecordWeeklyCredit = async (event) => {
+    event.preventDefault();
+    const amount = Number(weeklyCreditAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      alert('Masukkan nominal kelebihan bayar yang valid.');
+      return;
+    }
+
+    setRecordingWeeklyCredit(true);
+    try {
+      await api.recordWeeklyInvoiceCredit({
+        source_period_start: invoiceDateRange.startDate,
+        source_period_end: invoiceDateRange.endDate,
+        amount,
+        reference_number: weeklyCreditReference.trim(),
+        notes: 'Kelebihan pembayaran invoice mitra; penerimaan bank dicatat terpisah.'
+      });
+      const summary = await api.getWeeklyInvoiceSummary(
+        invoiceDateRange.startDate,
+        invoiceDateRange.endDate
+      );
+      setWeeklySummary(summary.data);
+      setWeeklyCreditAmount('');
+      setWeeklyCreditReference('');
+      alert('Kredit mitra berhasil dicatat dan akan otomatis mengurangi invoice periode berikutnya.');
+    } catch (error) {
+      alert(error.message || 'Gagal mencatat kredit mitra.');
+    } finally {
+      setRecordingWeeklyCredit(false);
+    }
   };
 
   const handleStartInvoiceEdit = (invoice) => {
@@ -298,9 +333,69 @@ export default function InvoicesPage() {
                 <p className="text-slate-600">
                   Overhead: {formatAmount(weeklySummary.overhead_total)}
                 </p>
-                <p className="text-lg font-black text-emerald-700">
-                  Total tagihan: {formatAmount(weeklySummary.total_amount)}
+                <p className="text-slate-600">
+                  Total sebelum kredit: {formatAmount(weeklySummary.gross_total)}
                 </p>
+                {weeklySummary.credit_applied > 0 && (
+                  <p className="font-semibold text-blue-700">
+                    Kredit mitra periode sebelumnya: - {formatAmount(weeklySummary.credit_applied)}
+                  </p>
+                )}
+                {weeklySummary.source_credit && (
+                  <p className="font-semibold text-blue-700">
+                    Kredit dari periode ini: {formatAmount(weeklySummary.source_credit.amount)}
+                    {' · '}Sisa: {formatAmount(weeklySummary.source_credit.remaining_amount)}
+                  </p>
+                )}
+                <p className="text-lg font-black text-emerald-700">
+                  Total tagihan setelah kredit: {formatAmount(weeklySummary.total_amount)}
+                </p>
+                {weeklySummary.credit_balance > 0 && (
+                  <p className="text-slate-600">
+                    Saldo kredit mitra tersisa: {formatAmount(weeklySummary.credit_balance)}
+                  </p>
+                )}
+                {!weeklySummary.source_credit && (
+                  <form
+                    onSubmit={handleRecordWeeklyCredit}
+                    className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3"
+                  >
+                    <p className="mb-2 text-[11px] text-blue-900">
+                      Catat kelebihan bayar dari periode ini untuk mengurangi invoice berikutnya.
+                      Jangan gunakan formulir ini untuk mencatat uang masuk lagi; penerimaan bank dicatat terpisah.
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="space-y-1 text-[11px] font-semibold text-slate-600">
+                        <span>Nominal kredit (Rp)</span>
+                        <input
+                          type="number"
+                          min="0.000001"
+                          step="any"
+                          required
+                          value={weeklyCreditAmount}
+                          onChange={(event) => setWeeklyCreditAmount(event.target.value)}
+                          className="block rounded-md border border-blue-200 bg-white p-2 text-xs"
+                        />
+                      </label>
+                      <label className="min-w-48 flex-1 space-y-1 text-[11px] font-semibold text-slate-600">
+                        <span>Referensi pembayaran (opsional)</span>
+                        <input
+                          type="text"
+                          value={weeklyCreditReference}
+                          onChange={(event) => setWeeklyCreditReference(event.target.value)}
+                          className="block w-full rounded-md border border-blue-200 bg-white p-2 text-xs"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={recordingWeeklyCredit || weeklySummaryLoading}
+                        className="rounded-md bg-blue-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {recordingWeeklyCredit ? 'Menyimpan...' : 'Catat Kelebihan Bayar'}
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
             ) : null}
           </div>
@@ -310,10 +405,14 @@ export default function InvoicesPage() {
               <input
                 type="date"
                 value={invoiceDateRange.startDate}
-                onChange={(event) => setInvoiceDateRange((range) => ({
-                  startDate: event.target.value,
-                  endDate: event.target.value ? shiftDateInput(event.target.value, 6) : ''
-                }))}
+                onChange={(event) => {
+                  setWeeklyCreditAmount('');
+                  setWeeklyCreditReference('');
+                  setInvoiceDateRange((range) => ({
+                    startDate: event.target.value,
+                    endDate: event.target.value ? shiftDateInput(event.target.value, 6) : ''
+                  }));
+                }}
                 className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
               />
             </label>
@@ -322,10 +421,14 @@ export default function InvoicesPage() {
               <input
                 type="date"
                 value={invoiceDateRange.endDate}
-                onChange={(event) => setInvoiceDateRange((range) => ({
-                  startDate: event.target.value ? shiftDateInput(event.target.value, -6) : '',
-                  endDate: event.target.value
-                }))}
+                onChange={(event) => {
+                  setWeeklyCreditAmount('');
+                  setWeeklyCreditReference('');
+                  setInvoiceDateRange((range) => ({
+                    startDate: event.target.value ? shiftDateInput(event.target.value, -6) : '',
+                    endDate: event.target.value
+                  }));
+                }}
                 className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
               />
             </label>

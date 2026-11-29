@@ -123,7 +123,14 @@ class InvoicePdfService {
     doc.end();
   }
 
-  generateInvoicesPdf(invoices, res, dateRange, overheadTotal = 0, purchaseTotal = null) {
+  generateInvoicesPdf(
+    invoices,
+    res,
+    dateRange,
+    overheadTotal = 0,
+    purchaseTotal = null,
+    creditSummary = {}
+  ) {
     const doc = new PDFDocument({ margin: 50, size: 'A4' });
     doc.pipe(res);
 
@@ -160,7 +167,13 @@ class InvoicePdfService {
       ? invoiceTotal
       : Number(purchaseTotal) || 0;
     const invoiceDifference = totalPurchases - invoiceTotal;
-    const overallTotal = totalPurchases + totalOverhead;
+    const grossTotal = totalPurchases + totalOverhead;
+    const creditApplied = Math.min(
+      grossTotal,
+      Math.max(0, Number(creditSummary.applied_amount) || 0)
+    );
+    const overallTotal = Math.max(0, grossTotal - creditApplied);
+    const creditRemaining = Math.max(0, Number(creditSummary.remaining_balance) || 0);
 
     const drawMarketlistHeader = (y) => {
       doc
@@ -203,7 +216,7 @@ class InvoicePdfService {
       doc.moveTo(50, y - 3).lineTo(550, y - 3).stroke('#eeeeee');
     }
 
-    if (y > 700) {
+    if (y > 650) {
       doc.addPage();
       y = 55;
     }
@@ -218,9 +231,13 @@ class InvoicePdfService {
       .text(`Total Transaksi Pembelian: ${formatAmount(totalPurchases)}`, 50, y + 35)
       .text(`Selisih Pembelian - Invoice: ${formatAmount(invoiceDifference)}`, 50, y + 55)
       .text(`Total Overhead: ${formatAmount(totalOverhead)}`, 50, y + 75)
+      .text(`Kredit Mitra Periode Sebelumnya: - ${formatAmount(creditApplied)}`, 50, y + 95)
       .fontSize(14)
       .font('Helvetica-Bold')
-      .text(`TOTAL KESELURUHAN (PEMBELIAN + OVERHEAD): ${formatAmount(overallTotal)}`, 50, y + 98);
+      .text(`TOTAL TAGIHAN SETELAH KREDIT: ${formatAmount(overallTotal)}`, 50, y + 118)
+      .fontSize(9)
+      .font('Helvetica')
+      .text(`Saldo kredit mitra tersisa saat ini: ${formatAmount(creditRemaining)}`, 50, y + 143);
 
     invoices.forEach((invoice) => {
       doc.addPage();

@@ -11,6 +11,7 @@
     "test:cash-withdrawal-reconciliation": "node test/cash-withdrawal-reconciliation.test.js",
     "test:cash-flow": "node test/cash-flow-debt-payments.test.js",
     "test:supplier-credit": "node test/supplier-credit.test.js",
+    "test:weekly-invoice-credit": "node test/weekly-invoice-period-credit.test.js",
     "test:integration-outbox": "node test/integration-outbox.test.js",
     "test:finance-oauth": "node test/finance-oauth.test.js",
     "test:atlas": "node -e \"process.env.USE_REAL_DB='true'; require('./test/acceptance.test.js')\""

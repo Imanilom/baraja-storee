@@ -231,6 +231,11 @@ export const api = {
     const params = new URLSearchParams({ startDate, endDate });
     return fetchApi(`/invoices/weekly-summary?${params.toString()}`);
   },
+  recordWeeklyInvoiceCredit: (data) =>
+    fetchApi('/invoices/weekly-credits', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
 
   // Profit & Loss (Laba Rugi) with OAuth 2
   getProfitLoss: (params = '') => fetchApi(`/finance/profit-loss${params}`),

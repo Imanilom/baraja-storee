@@ -16,6 +16,7 @@ require('../modules/receiving/goods-receipt.model');
 require('../modules/receiving/goods-receipt-item.model');
 require('../modules/integrations/integration-event.model');
 require('../modules/invoices/invoice.model');
+require('../modules/invoices/invoice-period-credit.model');
 require('../modules/prices/product-price.model');
 require('../modules/kpi/kpi-record.model');
 require('../modules/audit/activity-log.model');
