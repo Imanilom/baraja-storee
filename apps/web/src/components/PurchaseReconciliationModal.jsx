@@ -23,6 +23,7 @@ const formatCandidateDate = (value) => {
 const statusLabels = {
   matched: 'Cocok otomatis',
   manual_matched: 'Dipilih manual',
+  already_reconciled: 'Sudah tersimpan',
   amount_mismatch: 'Nama/ref cocok, nominal berbeda',
   ambiguous: 'Perlu diperiksa',
   invalid_amount: 'Nominal tidak valid',
@@ -33,6 +34,7 @@ const statusLabels = {
 const statusStyles = {
   matched: 'bg-emerald-100 text-emerald-800',
   manual_matched: 'bg-blue-100 text-blue-800',
+  already_reconciled: 'bg-slate-200 text-slate-700',
   amount_mismatch: 'bg-amber-100 text-amber-800',
   ambiguous: 'bg-orange-100 text-orange-800',
   invalid_amount: 'bg-red-100 text-red-800',
@@ -212,11 +214,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
     const rows = result.rows
       .filter((row) => row.status === 'matched' || row.status === 'manual_matched')
       .map((row) => {
-        const selected = row.status === 'manual_matched'
-          ? row.purchases || []
-          : row.purchase
-            ? [row.purchase]
-            : [];
+        const selected = row.purchases || (row.purchase ? [row.purchase] : []);
         return {
           rowNumber: row.rowNumber,
           date: row.date,
@@ -225,6 +223,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
           amount: row.amount,
           candidateKeys: selected.map((purchase) => purchase.key),
           matchType: row.status === 'manual_matched' ? 'manual' : 'automatic',
+          splitTransferMatch: Boolean(row.split_transfer_match),
           beneficiaryName: beneficiaryNames[row.rowNumber] ?? row.beneficiary_suggestion ?? ''
         };
       })
@@ -481,7 +480,11 @@ export default function PurchaseReconciliationModal({ onClose }) {
                   <p className="font-bold">Simpan hasil cocok dan pelajari nama penerima transfer</p>
                   <p className="mt-1">
                     {result.rows.filter((row) => row.status === 'matched' || row.status === 'manual_matched').length} baris cocok.
-                    Konfirmasi penyimpanan akan mengingat hubungan nama penerima dengan supplier.
+                    {result.summary.already_reconciled_rows > 0 &&
+                      ` ${result.summary.already_reconciled_rows} baris sudah tersimpan sebelumnya.`}
+                    {result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched')
+                      ? ' Konfirmasi penyimpanan akan mengingat hubungan nama penerima dengan supplier.'
+                      : ' Semua hasil cocok sudah tersimpan; tidak ada yang disimpan ulang.'}
                   </p>
                   {savedResult && (
                     <p role="status" className="mt-1 font-semibold">
@@ -493,7 +496,12 @@ export default function PurchaseReconciliationModal({ onClose }) {
                 <button
                   type="button"
                   onClick={handleSaveResults}
-                  disabled={saving || submitting || manualSelectionPending}
+                  disabled={
+                    saving ||
+                    submitting ||
+                    manualSelectionPending ||
+                    !result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched')
+                  }
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
@@ -523,6 +531,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                         const displayedManualCandidates = row.purchases || selectedManualCandidates;
                         const candidate = row.purchase || displayedManualCandidates[0] || row.candidates?.[0];
                         const canManuallySelect = row.status !== 'matched' &&
+                          row.status !== 'already_reconciled' &&
                           row.manual_candidates?.length > 0;
                         const manualPurchaseTotal = row.manual_purchase_total ??
                           selectedManualCandidates.reduce((total, option) => total + option.amount, 0);
@@ -565,15 +574,25 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                     <p>Nominal mutasi: {
                                       row.status === 'manual_matched'
                                         ? manualAmountDifference === 0 ? 'cocok' : 'berbeda'
-                                        : candidate.checks?.amount ? 'cocok' : 'berbeda'
+                                        : row.split_transfer_match
+                                          ? 'cocok (total transfer ke PO)'
+                                          : row.combination_match
+                                          ? 'cocok (total gabungan)'
+                                          : candidate.checks?.amount ? 'cocok' : 'berbeda'
                                     }</p>
                                   </div>
+                                  {row.split_transfer_match && (
+                                    <p className="mt-1 text-[10px] font-bold text-emerald-700">
+                                      Total {row.split_transfer_count || 'beberapa'} transfer: {formatRupiah(row.split_transfer_total)}
+                                    </p>
+                                  )}
                                   {candidate.purchase_total !== candidate.amount && (
                                     <p className="text-[10px] text-slate-500">
                                       Total transaksi pembelian: {formatRupiah(candidate.purchase_total)}
                                     </p>
                                   )}
                                   {row.status !== 'manual_matched' &&
+                                    !row.split_transfer_match &&
                                     selectedManualCandidates.length === 0 &&
                                     candidate.amount_difference !== undefined && (
                                     <p className="text-[10px] text-amber-700">
@@ -615,6 +634,11 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               )}
                               {row.purchases?.length > 1 && (
                                 <div className="mt-2 border-t border-slate-100 pt-2">
+                                  {row.combination_match && (
+                                    <p className="mb-1 text-[10px] font-bold text-emerald-700">
+                                      Total transaksi: {formatRupiah(row.match_total)}
+                                    </p>
+                                  )}
                                   <p className="mb-1 text-[10px] font-bold text-slate-700">
                                     Transaksi lain yang dipilih
                                   </p>

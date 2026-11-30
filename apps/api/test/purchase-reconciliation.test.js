@@ -209,7 +209,10 @@ const run = async () => {
       debitMode: 'positive',
       rows: [reimbursementRow]
     });
-    assert.strictEqual(reimbursementPreview.rows[0].status, 'unmatched');
+    assert.strictEqual(reimbursementPreview.rows[0].status, 'matched');
+    assert.strictEqual(reimbursementPreview.rows[0].combination_match, true);
+    assert.strictEqual(reimbursementPreview.rows[0].match_total, 665000);
+    assert.strictEqual(reimbursementPreview.rows[0].purchases.length, 2);
     assert.ok(reimbursementPreview.rows[0].manual_candidates.some(
       (candidate) => candidate.key === `purchase:${smallSanitasPurchase._id}`
     ));
@@ -228,6 +231,28 @@ const run = async () => {
     assert.strictEqual(reimbursementMatch.rows[0].purchases.length, 2);
     assert.strictEqual(reimbursementMatch.rows[0].manual_purchase_total, 665000);
     assert.strictEqual(reimbursementMatch.rows[0].manual_amount_difference, 0);
+
+    const ambiguousSupplier = await Supplier.create({ name: 'Supplier Pilihan', code: 'SUP-PILIHAN' });
+    for (const [index, amount] of [100000, 200000, 150000, 150000].entries()) {
+      await Purchase.create({
+        purchase_number: `TRX-20260412-01${index}`,
+        supplier_id: ambiguousSupplier._id,
+        payment_method: 'cash',
+        payment_source: 'cash',
+        total_actual: amount,
+        purchased_at: new Date('2026-04-12T00:00:00.000Z')
+      });
+    }
+    const ambiguousCombination = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 20,
+        date: '2026-04-12',
+        description: 'TRANSFER belanja supplier pilihan',
+        amount: 300000
+      }]
+    });
+    assert.strictEqual(ambiguousCombination.rows[0].status, 'unmatched');
 
     const savedResult = await savePurchaseReconciliations({
       rows: [{
@@ -307,6 +332,110 @@ const run = async () => {
     assert.strictEqual(duplicateRows.summary.matched_rows, 0);
     assert.strictEqual(duplicateRows.summary.mismatch_percentage, 100);
     assert.deepStrictEqual(duplicateRows.rows.map((row) => row.status), ['ambiguous', 'ambiguous']);
+
+    const splitSupplier = await Supplier.create({ name: 'Supplier Split', code: 'SUP-SPLIT' });
+    const splitPurchase = await Purchase.create({
+      purchase_number: 'TRX-20260401-0001-SPLIT',
+      supplier_id: splitSupplier._id,
+      invoice_ref: 'PO-SPLIT-665',
+      payment_method: 'transfer',
+      payment_source: 'bank',
+      total_actual: 665000,
+      purchased_at: new Date('2026-04-01T04:00:00.000Z')
+    });
+    const splitTransferRows = [
+      {
+        rowNumber: 30,
+        date: '2026-04-12',
+        description: 'TRANSFER TO SUPPLIER SPLIT PO-SPLIT-665',
+        reference: 'PO-SPLIT-665',
+        amount: 200000
+      },
+      {
+        rowNumber: 31,
+        date: '2026-04-12',
+        description: 'TRANSFER TO SUPPLIER SPLIT PO-SPLIT-665',
+        reference: 'PO-SPLIT-665',
+        amount: 200000
+      },
+      {
+        rowNumber: 32,
+        date: '2026-04-14',
+        description: 'TRANSFER TO SUPPLIER SPLIT PO-SPLIT-665',
+        reference: 'PO-SPLIT-665',
+        amount: 265000
+      }
+    ];
+    const splitTransferPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: splitTransferRows
+    });
+    assert.deepStrictEqual(splitTransferPreview.rows.map((row) => row.status), [
+      'matched',
+      'matched',
+      'matched'
+    ]);
+    assert.ok(splitTransferPreview.rows.every((row) =>
+      row.split_transfer_match &&
+      row.purchase.purchase_id === String(splitPurchase._id) &&
+      row.split_transfer_total === 665000 &&
+      row.split_transfer_count === 3
+    ));
+
+    const savedSplitTransfers = await savePurchaseReconciliations({
+      rows: splitTransferPreview.rows.map((row) => ({
+        rowNumber: row.rowNumber,
+        date: row.date,
+        description: row.description,
+        reference: row.reference,
+        amount: row.amount,
+        candidateKeys: [row.purchase.key],
+        matchType: 'automatic',
+        splitTransferMatch: row.split_transfer_match
+      }))
+    });
+    assert.strictEqual(savedSplitTransfers.saved_count, 3);
+    const splitTransferRecords = await PurchaseReconciliation.find({
+      split_transfer_match: true
+    }).lean();
+    assert.strictEqual(splitTransferRecords.length, 3);
+    assert.strictEqual(new Set(splitTransferRecords.map((record) => record.fingerprint)).size, 3);
+
+    const repeatedSplitUpload = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: splitTransferRows
+    });
+    assert.deepStrictEqual(repeatedSplitUpload.rows.map((row) => row.status), [
+      'already_reconciled',
+      'already_reconciled',
+      'already_reconciled'
+    ]);
+    assert.ok(repeatedSplitUpload.rows.every((row) => row.split_transfer_match));
+
+    const savedCombination = await savePurchaseReconciliations({
+      rows: [{
+        rowNumber: reimbursementRow.rowNumber,
+        date: reimbursementRow.date,
+        description: reimbursementRow.description,
+        reference: '',
+        amount: 665000,
+        candidateKeys: [
+          `purchase:${smallSanitasPurchase._id}`,
+          `purchase:${largeSanitasPurchase._id}`
+        ],
+        matchType: 'automatic'
+      }]
+    });
+    assert.strictEqual(savedCombination.saved_count, 1);
+    const repeatedUpload = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [reimbursementRow]
+    });
+    assert.strictEqual(repeatedUpload.rows[0].status, 'already_reconciled');
+    assert.strictEqual(repeatedUpload.rows[0].combination_match, true);
+    assert.strictEqual(repeatedUpload.rows[0].match_total, 665000);
+    assert.strictEqual(repeatedUpload.summary.already_reconciled_rows, 1);
+    assert.strictEqual(repeatedUpload.summary.unmatched_rows, 0);
 
     console.log('Purchase mutation reconciliation tests passed.');
   } finally {

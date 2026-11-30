@@ -1,11 +1,15 @@
+const crypto = require('crypto');
 const Purchase = require('../purchases/purchase.model');
 const PurchaseItem = require('../purchases/purchase-item.model');
 const DebtPayment = require('../purchases/debt-payment.model');
 const SupplierBankAlias = require('./supplier-bank-alias.model');
+const PurchaseReconciliation = require('./purchase-reconciliation.model');
 
 const MAX_STATEMENT_ROWS = 2000;
 const MAX_MANUAL_CANDIDATES = 30;
 const MANUAL_DATE_WINDOW_DAYS = 90;
+const MAX_AUTO_COMBINATION_CANDIDATES = 40;
+const MAX_AUTO_COMBINATION_SUMS = 10000;
 const INITIAL_DOWN_PAYMENT_NOTE = 'Uang muka / DP saat transaksi';
 
 const normalizePhrase = (value) => String(value || '')
@@ -89,6 +93,20 @@ const parseStatementDate = (value) => {
 
   const date = new Date(raw);
   return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const createStatementFingerprint = (row, { includeRowNumberWithReference = false } = {}) => {
+  const date = parseStatementDate(row.date);
+  const day = date ? date.toISOString().slice(0, 10) : '';
+  const reference = normalizePhrase(row.reference);
+  const identity = reference
+    ? includeRowNumberWithReference
+      ? `${reference}:${normalizePhrase(row.description)}:${row.rowNumber}`
+      : reference
+    : `${normalizePhrase(row.description)}:${row.rowNumber}`;
+  return crypto.createHash('sha256')
+    .update(`${day}|${identity}|${parseAmount(row.amount)}`)
+    .digest('hex');
 };
 
 const makeCandidate = ({
@@ -189,6 +207,50 @@ const createManualCandidateIndex = (candidates) => {
   });
   byDate.sort((first, second) => first.timestamp - second.timestamp);
   return { byAmount, byDate };
+};
+
+const createSupplierDateCandidateIndex = (candidates) => {
+  const index = new Map();
+  candidates.forEach((candidate) => {
+    const date = parseStatementDate(candidate.date);
+    if (!date || !candidate.supplierId) return;
+    const key = `${candidate.supplierId}|${date.toISOString().slice(0, 10)}`;
+    const entries = index.get(key) || [];
+    entries.push(candidate);
+    index.set(key, entries);
+  });
+  return index;
+};
+
+const findUniqueExactCombination = (candidates, targetAmount) => {
+  if (
+    candidates.length < 2 ||
+    candidates.length > MAX_AUTO_COMBINATION_CANDIDATES
+  ) return null;
+
+  const sums = new Map([[0, [[]]]]);
+  for (const candidate of candidates) {
+    if (candidate.amount <= 0 || candidate.amount > targetAmount) continue;
+    const currentSums = [...sums.entries()].map(([sum, combinations]) => [
+      sum,
+      combinations.map((combination) => [...combination])
+    ]);
+    for (const [sum, combinations] of currentSums) {
+      const nextSum = sum + candidate.amount;
+      if (nextSum > targetAmount) continue;
+      const existing = sums.get(nextSum) || [];
+      for (const combination of combinations) {
+        if (existing.length < 2) existing.push([...combination, candidate]);
+      }
+      sums.set(nextSum, existing);
+      if (sums.size > MAX_AUTO_COMBINATION_SUMS) return null;
+    }
+  }
+
+  const combinations = sums.get(targetAmount) || [];
+  return combinations.length === 1 && combinations[0].length > 1
+    ? combinations[0]
+    : null;
 };
 
 const candidateSummary = (candidate, signals, amountDifference = 0, includeItems = true) => ({
@@ -397,9 +459,27 @@ const buildCandidates = async () => {
     ...candidate,
     supplierAliases: aliasesBySupplier.get(candidate.supplierId) || []
   });
+  const manualPurchaseCandidatesByKey = new Map(
+    manualCandidates
+      .filter((candidate) => candidate.key.startsWith('purchase:'))
+      .map((candidate) => [candidate.key, candidate])
+  );
+  const splitPurchaseCandidates = purchases.map((purchase) => {
+    const directPurchaseKey = `purchase:${purchase._id}`;
+    return manualPurchaseCandidatesByKey.get(directPurchaseKey) || makeCandidate({
+      key: `purchase-total:${purchase._id}`,
+      kind: 'Total PO',
+      purchase,
+      amount: purchase.total_actual,
+      date: purchase.purchased_at,
+      reference: purchase.invoice_ref,
+      items: itemsByPurchase.get(String(purchase._id)) || []
+    });
+  });
   return {
     candidates: candidates.map(attachSupplierAliases),
-    manualCandidates: manualCandidates.map(attachSupplierAliases)
+    manualCandidates: manualCandidates.map(attachSupplierAliases),
+    splitPurchaseCandidates: splitPurchaseCandidates.map(attachSupplierAliases)
   };
 };
 
@@ -471,13 +551,51 @@ const reconcilePurchaseMutations = async ({
     throw error;
   }
 
-  const { candidates, manualCandidates } = await buildCandidates();
+  const { candidates, manualCandidates, splitPurchaseCandidates } = await buildCandidates();
   const candidateIndex = indexCandidates(candidates);
   const manualCandidateTextIndex = indexCandidates(manualCandidates);
   const manualCandidateIndex = createManualCandidateIndex(manualCandidates);
-  const candidatesByKey = new Map(manualCandidates.map((candidate) => [candidate.key, candidate]));
+  const candidatesByKey = new Map(
+    [...manualCandidates, ...splitPurchaseCandidates].map((candidate) => [candidate.key, candidate])
+  );
   const rowsByNumber = new Map(statementRows.map((row) => [String(row.rowNumber), row]));
   const selectionKeysByRow = new Map();
+  const fingerprints = statementRows.flatMap((row) => [
+    createStatementFingerprint(row),
+    createStatementFingerprint(row, { includeRowNumberWithReference: true })
+  ]);
+  const savedReconciliations = await PurchaseReconciliation.find({
+    fingerprint: { $in: fingerprints }
+  })
+    .select('fingerprint candidate_keys split_transfer_match')
+    .lean();
+  const savedReconciliationsByFingerprint = new Map(
+    savedReconciliations.map((saved) => [saved.fingerprint, saved])
+  );
+  const supplierDateCandidateIndex = createSupplierDateCandidateIndex(manualCandidates);
+
+  statementRows.forEach((row) => {
+    if (row.status !== 'unmatched') return;
+    const saved = savedReconciliationsByFingerprint.get(
+      createStatementFingerprint(row, { includeRowNumberWithReference: true })
+    ) || savedReconciliationsByFingerprint.get(createStatementFingerprint(row));
+    if (!saved) return;
+    row.status = 'already_reconciled';
+    row.reason = 'Mutasi ini sudah pernah direkonsiliasi dan tersimpan.';
+    row.splitTransferMatch = Boolean(saved.split_transfer_match);
+    row.matchCandidates = (saved.candidate_keys || [])
+      .map((key) => candidatesByKey.get(key))
+      .filter(Boolean);
+    row.combinationMatch = row.matchCandidates.length > 1 &&
+      row.matchCandidates.reduce((total, candidate) => total + candidate.amount, 0) === row.amount;
+    row.matchSignals = row.matchCandidates.map((candidate) => scoreCandidate(row, candidate) || {
+      supplierMatch: false,
+      supplierAliasMatch: false,
+      referenceMatch: false,
+      invoiceReferenceMatch: false
+    });
+  });
+
   Object.entries(manualSelections).forEach(([rowNumber, selectedKeys]) => {
     const row = rowsByNumber.get(rowNumber);
     if (!row || row.status !== 'unmatched' || row.amount === null) {
@@ -523,7 +641,6 @@ const reconcilePurchaseMutations = async ({
         return signals ? { candidate, signals } : null;
       })
       .filter(Boolean);
-    if (identified.length === 0) return;
 
     const referenceMatches = identified.filter(({ signals }) => signals.referenceMatch);
     const identityMatches = referenceMatches.length > 0 ? referenceMatches : identified;
@@ -541,27 +658,96 @@ const reconcilePurchaseMutations = async ({
       row.status = 'ambiguous';
       row.reason = 'Lebih dari satu transaksi memiliki nominal dan identitas yang cocok.';
       row.candidates = topMatches.slice(0, 3).map(({ candidate, signals }) => candidateSummary(candidate, signals));
-    } else if (topMatches.length === 1) {
-      const { candidate, signals } = topMatches[0];
-      row.status = 'amount_mismatch';
-      row.reason = 'Nama atau referensi cocok, tetapi nominal berbeda.';
-      row.candidates = [candidateSummary(candidate, signals, row.amount - candidate.amount)];
     } else {
-      row.status = 'ambiguous';
-      row.reason = 'Identitas transaksi cocok dengan beberapa kandidat, tetapi nominal tidak sama.';
-      row.candidates = topMatches.slice(0, 3).map(({ candidate, signals }) => (
-        candidateSummary(candidate, signals, row.amount - candidate.amount)
-      ));
+      const statementDate = parseStatementDate(row.date);
+      const statementDay = statementDate?.toISOString().slice(0, 10);
+      const matchingSuppliers = new Set(
+        getCandidatePool(row, manualCandidateTextIndex)
+          .filter((candidate) => {
+            const signals = scoreCandidate(row, candidate);
+            return signals && (signals.supplierMatch || signals.supplierAliasMatch);
+          })
+          .map((candidate) => candidate.supplierId)
+          .filter(Boolean)
+      );
+      const combination = statementDay && matchingSuppliers.size === 1 && referenceMatches.length === 0
+        ? findUniqueExactCombination(
+          supplierDateCandidateIndex.get(`${[...matchingSuppliers][0]}|${statementDay}`) || [],
+          row.amount
+        )
+        : null;
+      if (combination) {
+        row.matchCandidates = combination;
+        row.matchSignals = combination.map((candidate) => scoreCandidate(row, candidate));
+        row.combinationMatch = true;
+        row.status = 'matched';
+        row.reason = 'Total beberapa transaksi supplier yang sama pada tanggal yang sama cocok dengan nominal mutasi.';
+      } else if (identified.length === 0) {
+        return;
+      } else if (topMatches.length === 1) {
+        const { candidate, signals } = topMatches[0];
+        row.status = 'amount_mismatch';
+        row.reason = 'Nama atau referensi cocok, tetapi nominal berbeda.';
+        row.candidates = [candidateSummary(candidate, signals, row.amount - candidate.amount)];
+      } else {
+        row.status = 'ambiguous';
+        row.reason = 'Identitas transaksi cocok dengan beberapa kandidat, tetapi nominal tidak sama.';
+        row.candidates = topMatches.slice(0, 3).map(({ candidate, signals }) => (
+          candidateSummary(candidate, signals, row.amount - candidate.amount)
+        ));
+      }
     }
+  });
+
+  const possibleSplitTransferGroups = splitPurchaseCandidates
+    .map((candidate) => {
+      const entries = statementRows
+        .filter((row) => ['unmatched', 'amount_mismatch', 'ambiguous'].includes(row.status))
+        .map((row) => {
+          const signals = scoreCandidate(row, candidate);
+          return signals &&
+            signals.referenceMatch &&
+            (signals.supplierMatch || signals.supplierAliasMatch)
+            ? { row, signals }
+            : null;
+        })
+        .filter(Boolean);
+      const total = entries.reduce((sum, entry) => sum + entry.row.amount, 0);
+      return entries.length > 1 && total === candidate.amount
+        ? { candidate, entries, total }
+        : null;
+    })
+    .filter(Boolean);
+  const splitGroupCountByRow = new Map();
+  possibleSplitTransferGroups.forEach(({ entries }) => {
+    entries.forEach(({ row }) => {
+      splitGroupCountByRow.set(row, (splitGroupCountByRow.get(row) || 0) + 1);
+    });
+  });
+  possibleSplitTransferGroups.forEach(({ candidate, entries, total }) => {
+    if (entries.some(({ row }) => splitGroupCountByRow.get(row) !== 1)) return;
+    entries.forEach(({ row, signals }) => {
+      row.matchCandidate = candidate;
+      row.matchSignals = signals;
+      row.splitTransferMatch = true;
+      row.splitTransferTotal = total;
+      row.splitTransferCount = entries.length;
+      row.status = 'matched';
+      row.reason = 'Beberapa transfer dengan supplier dan referensi PO yang sama cocok dengan total PO.';
+    });
   });
 
   const claimed = new Map();
   statementRows.forEach((row) => {
-    if (row.status === 'matched') {
+    if (row.status === 'matched' && row.matchCandidate) {
       const matches = claimed.get(row.matchCandidate.key) || [];
       matches.push({ row, candidate: row.matchCandidate, signals: row.matchSignals });
       claimed.set(row.matchCandidate.key, matches);
-    } else if (row.status === 'manual_matched') {
+    } else if (
+      (row.status === 'matched' && row.matchCandidates) ||
+      row.status === 'manual_matched' ||
+      row.status === 'already_reconciled'
+    ) {
       row.matchCandidates.forEach((candidate, index) => {
         const matches = claimed.get(candidate.key) || [];
         matches.push({ row, candidate, signals: row.matchSignals[index] });
@@ -572,7 +758,18 @@ const reconcilePurchaseMutations = async ({
   claimed.forEach((matchingEntries) => {
     const matchingRows = [...new Set(matchingEntries.map((entry) => entry.row))];
     if (matchingRows.length < 2) return;
+    const splitTransferMatch = matchingEntries.every(({ row, candidate }) =>
+      row.splitTransferMatch && row.matchCandidate?.key === candidate.key
+    ) && matchingRows.reduce((total, row) => total + row.amount, 0) === matchingEntries[0].candidate.amount;
+    if (splitTransferMatch) {
+      matchingRows.forEach((row) => {
+        row.splitTransferCount = matchingRows.length;
+        row.splitTransferTotal = matchingEntries[0].candidate.amount;
+      });
+      return;
+    }
     matchingEntries.forEach(({ row, candidate, signals }) => {
+      if (row.status === 'already_reconciled') return;
       row.status = 'ambiguous';
       row.reason = 'Beberapa baris mutasi mengarah ke transaksi pembelian yang sama.';
       row.candidates = [candidateSummary(candidate, signals)];
@@ -586,7 +783,8 @@ const reconcilePurchaseMutations = async ({
 
   const matchedCount = statementRows.filter((row) => row.status === 'matched').length;
   const manualMatchedCount = statementRows.filter((row) => row.status === 'manual_matched').length;
-  const unmatchedCount = statementRows.length - matchedCount - manualMatchedCount;
+  const alreadyReconciledCount = statementRows.filter((row) => row.status === 'already_reconciled').length;
+  const unmatchedCount = statementRows.length - matchedCount - manualMatchedCount - alreadyReconciledCount;
   const manualAmountMismatchCount = statementRows.filter((row) =>
     row.status === 'manual_matched' && row.manualAmountDifference !== 0
   ).length;
@@ -605,6 +803,7 @@ const reconcilePurchaseMutations = async ({
       excluded_rows: excludedRows,
       matched_rows: matchedCount,
       manual_matched_rows: manualMatchedCount,
+      already_reconciled_rows: alreadyReconciledCount,
       unmatched_rows: unmatchedCount,
       mismatch_percentage: mismatchPercentage,
       mismatch_denominator: 'baris debit rekening koran',
@@ -614,9 +813,29 @@ const reconcilePurchaseMutations = async ({
       const result = { ...row };
       result.beneficiary_suggestion = getBeneficiarySuggestion(row.description);
       if (row.status === 'matched') {
-        result.purchase = candidateSummary(row.matchCandidate, row.matchSignals);
+        if (row.matchCandidate) {
+          result.purchase = candidateSummary(
+            row.matchCandidate,
+            row.matchSignals,
+            row.splitTransferMatch ? row.amount - row.matchCandidate.amount : 0
+          );
+          result.split_transfer_match = Boolean(row.splitTransferMatch);
+          if (row.splitTransferMatch) {
+            result.split_transfer_total = row.splitTransferTotal;
+            result.split_transfer_count = row.splitTransferCount;
+          }
+        }
+        if (row.matchCandidates) {
+          result.purchases = row.matchCandidates.map((candidate, index) => candidateSummary(
+            candidate,
+            row.matchSignals[index]
+          ));
+          result.combination_match = Boolean(row.combinationMatch);
+          result.match_total = row.matchCandidates.reduce((total, candidate) => total + candidate.amount, 0);
+        }
         delete result.matchCandidate;
         delete result.matchSignals;
+        delete result.matchCandidates;
       }
       if (row.status === 'manual_matched') {
         result.purchases = row.matchCandidates.map((candidate, index) => candidateSummary(
@@ -630,6 +849,22 @@ const reconcilePurchaseMutations = async ({
         delete result.manualPurchaseTotal;
         delete result.manualAmountDifference;
         delete result.matchCandidate;
+        delete result.matchSignals;
+      }
+      if (row.status === 'already_reconciled') {
+        result.purchases = row.matchCandidates.map((candidate, index) => candidateSummary(
+          candidate,
+          row.matchSignals[index]
+        ));
+        result.combination_match = row.combinationMatch;
+        result.split_transfer_match = row.splitTransferMatch;
+        if (row.splitTransferMatch && row.matchCandidates.length === 1) {
+          result.split_transfer_total = row.matchCandidates[0].amount;
+        }
+        if (row.combinationMatch) {
+          result.match_total = row.matchCandidates.reduce((total, candidate) => total + candidate.amount, 0);
+        }
+        delete result.matchCandidates;
         delete result.matchSignals;
       }
       if (row.amount !== null && !['invalid_amount', 'invalid_direction'].includes(row.status)) {
@@ -649,6 +884,7 @@ module.exports = {
   parseAmount,
   normalizePhrase,
   parseStatementDate,
+  createStatementFingerprint,
   getBeneficiarySuggestion,
   scoreCandidate,
   isDebitDirection,

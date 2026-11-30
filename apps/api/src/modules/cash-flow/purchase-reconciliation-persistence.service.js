@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Purchase = require('../purchases/purchase.model');
 const DebtPayment = require('../purchases/debt-payment.model');
@@ -7,24 +6,15 @@ const SupplierBankAlias = require('./supplier-bank-alias.model');
 const {
   normalizePhrase,
   parseAmount,
-  parseStatementDate
+  parseStatementDate,
+  createStatementFingerprint
 } = require('./purchase-reconciliation.service');
 
 const MAX_SAVED_ROWS = 2000;
 const MAX_SELECTED_TRANSACTIONS = 50;
 
-const createStatementFingerprint = (row) => {
-  const date = parseStatementDate(row.date);
-  const day = date ? date.toISOString().slice(0, 10) : '';
-  const reference = normalizePhrase(row.reference);
-  const identity = reference || `${normalizePhrase(row.description)}:${row.rowNumber}`;
-  return crypto.createHash('sha256')
-    .update(`${day}|${identity}|${parseAmount(row.amount)}`)
-    .digest('hex');
-};
-
 const parseCandidateKey = (key) => {
-  const match = String(key).match(/^(purchase|purchase-dp-purchase|purchase-dp-payment|debt-payment):([a-f\d]{24})$/i);
+  const match = String(key).match(/^(purchase|purchase-total|purchase-dp-purchase|purchase-dp-payment|debt-payment):([a-f\d]{24})$/i);
   if (!match || !mongoose.Types.ObjectId.isValid(match[2])) return null;
   return { type: match[1], id: new mongoose.Types.ObjectId(match[2]) };
 };
@@ -36,7 +26,7 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
     throw error;
   }
 
-  const claimedCandidateKeys = new Set();
+  const claimedCandidateRows = new Map();
   const preparedRows = rows.map((row) => {
     if (!row || typeof row !== 'object') {
       const error = new Error('Data hasil rekonsiliasi tidak valid.');
@@ -50,8 +40,10 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
     const candidateKeys = Array.isArray(row.candidateKeys)
       ? [...new Set(row.candidateKeys)]
       : [];
+    const splitTransferMatch = row.splitTransferMatch === true;
     if (!description || amount === null || amount <= 0 ||
-      candidateKeys.length === 0 || candidateKeys.length > MAX_SELECTED_TRANSACTIONS) {
+      candidateKeys.length === 0 || candidateKeys.length > MAX_SELECTED_TRANSACTIONS ||
+      (splitTransferMatch && candidateKeys.length !== 1)) {
       const error = new Error('Setiap hasil tersimpan harus memiliki keterangan, nominal, dan transaksi terpilih yang valid.');
       error.statusCode = 400;
       throw error;
@@ -62,12 +54,11 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
       error.statusCode = 400;
       throw error;
     }
-    if (candidateKeys.some((key) => claimedCandidateKeys.has(key))) {
-      const error = new Error('Transaksi yang sama tidak dapat disimpan pada lebih dari satu baris mutasi.');
-      error.statusCode = 400;
-      throw error;
-    }
-    candidateKeys.forEach((key) => claimedCandidateKeys.add(key));
+    candidateKeys.forEach((key) => {
+      const rowsForCandidate = claimedCandidateRows.get(key) || [];
+      rowsForCandidate.push({ amount, candidateKeys, splitTransferMatch });
+      claimedCandidateRows.set(key, rowsForCandidate);
+    });
     return {
       rowNumber: Number(row.rowNumber) || 0,
       date: parseStatementDate(row.date),
@@ -78,7 +69,8 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
       amount,
       candidateKeys,
       parsedCandidateKeys,
-      matchType: row.matchType === 'manual' ? 'manual' : 'automatic'
+      matchType: row.matchType === 'manual' ? 'manual' : 'automatic',
+      splitTransferMatch
     };
   });
 
@@ -86,7 +78,7 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
   const debtPaymentIds = new Map();
   preparedRows.forEach((row) => {
     row.parsedCandidateKeys.forEach(({ type, id }) => {
-      if (type === 'purchase' || type === 'purchase-dp-purchase') {
+      if (type === 'purchase' || type === 'purchase-total' || type === 'purchase-dp-purchase') {
         purchaseIds.set(String(id), id);
       } else {
         debtPaymentIds.set(String(id), id);
@@ -99,10 +91,28 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
     .lean();
   debtPayments.forEach((payment) => purchaseIds.set(String(payment.purchase_id), payment.purchase_id));
   const purchases = await Purchase.find({ _id: { $in: [...purchaseIds.values()] } })
-    .select('_id supplier_id')
+    .select('_id supplier_id total_actual')
     .lean();
   const purchasesById = new Map(purchases.map((purchase) => [String(purchase._id), purchase]));
   const paymentsById = new Map(debtPayments.map((payment) => [String(payment._id), payment]));
+
+  for (const [candidateKey, candidateRows] of claimedCandidateRows) {
+    const hasSplitFlag = candidateRows.some((row) => row.splitTransferMatch);
+    if (candidateRows.length === 1 && !hasSplitFlag) continue;
+    const parsedCandidate = parseCandidateKey(candidateKey);
+    const purchase = parsedCandidate && ['purchase', 'purchase-total'].includes(parsedCandidate.type)
+      ? purchasesById.get(String(parsedCandidate.id))
+      : null;
+    const isValidSplitTransferGroup = candidateRows.length > 1 &&
+      candidateRows.every((row) => row.splitTransferMatch && row.candidateKeys.length === 1) &&
+      purchase &&
+      candidateRows.reduce((total, row) => total + row.amount, 0) === Math.round(Number(purchase.total_actual) || 0);
+    if (!isValidSplitTransferGroup) {
+      const error = new Error('Transfer yang berbagi satu PO harus berjumlah tepat sesuai total PO.');
+      error.statusCode = 400;
+      throw error;
+    }
+  }
 
   const savedRecords = [];
   const aliases = new Map();
@@ -113,7 +123,7 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
     const rowPaymentIds = new Set();
     const rowSupplierIds = new Set();
     row.parsedCandidateKeys.forEach(({ type, id }) => {
-      if (type === 'purchase' || type === 'purchase-dp-purchase') {
+      if (type === 'purchase' || type === 'purchase-total' || type === 'purchase-dp-purchase') {
         const purchase = purchasesById.get(String(id));
         if (!purchase) {
           const error = new Error('Salah satu transaksi pembelian yang dipilih sudah tidak tersedia.');
@@ -142,7 +152,9 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
     });
 
     const supplierIds = [...rowSupplierIds].map((id) => new mongoose.Types.ObjectId(id));
-    const fingerprint = createStatementFingerprint(row);
+    const fingerprint = createStatementFingerprint(row, {
+      includeRowNumberWithReference: row.splitTransferMatch
+    });
     const saved = await PurchaseReconciliation.findOneAndUpdate(
       { fingerprint },
       {
@@ -159,6 +171,7 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
           beneficiary_name: row.beneficiaryName,
           normalized_beneficiary: row.normalizedBeneficiary,
           match_type: row.matchType,
+          split_transfer_match: row.splitTransferMatch,
           matched_by: user?._id
         }
       },

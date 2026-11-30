@@ -53,6 +53,10 @@ const PurchaseReconciliationSchema = new mongoose.Schema(
       enum: ['automatic', 'manual'],
       required: true
     },
+    split_transfer_match: {
+      type: Boolean,
+      default: false
+    },
     matched_by: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User'
