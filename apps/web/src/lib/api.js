@@ -87,6 +87,28 @@ export async function downloadCashFlowPdf(payload, filename = 'laporan-arus-kas.
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function downloadAuthenticatedFile(endpoint, filename) {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || error?.error || `Request failed with status ${response.status}`);
+  }
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
   // Auth & Profile
   login: (email, password) =>
@@ -246,6 +268,17 @@ export const api = {
     const params = new URLSearchParams({ startDate, endDate });
     if (token) params.set('token', token);
     return `${API_BASE}/invoices/weekly-pdf?${params.toString()}`;
+  },
+  downloadInvoicePeriodPdf: (startDate, endDate, weekly = false) => {
+    const params = new URLSearchParams({ startDate, endDate });
+    const filename = `invoice-${startDate}-${endDate}.pdf`;
+    const route = weekly ? '/invoices/weekly-pdf' : '/invoices/export/pdf';
+    return downloadAuthenticatedFile(`${route}?${params.toString()}`, filename);
+  },
+  downloadInvoicePeriodExcel: (startDate, endDate) => {
+    const params = new URLSearchParams({ startDate, endDate });
+    const filename = `invoice-${startDate}-${endDate}.xlsx`;
+    return downloadAuthenticatedFile(`/invoices/export/excel?${params.toString()}`, filename);
   },
   getDebtReportPdfUrl: (startDate, endDate) => {
     const token = getStoredToken();

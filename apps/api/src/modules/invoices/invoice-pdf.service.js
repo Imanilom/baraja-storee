@@ -123,6 +123,72 @@ class InvoicePdfService {
     doc.end();
   }
 
+  generateInvoicePeriodPdf(invoices, res, dateRange) {
+    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    doc.pipe(res);
+
+    const formatDate = (value) => new Date(`${value}T00:00:00`).toLocaleDateString('id-ID');
+    const formatAmount = (value) => `Rp ${(Number(value) || 0).toLocaleString('id-ID')}`;
+    const invoiceTotal = invoices.reduce(
+      (total, invoice) => total + (Number(invoice.grand_total) || 0),
+      0
+    );
+    const drawHeader = (y) => {
+      doc
+        .fontSize(9)
+        .font('Helvetica-Bold')
+        .text('Nomor Invoice', 50, y, { width: 130 })
+        .text('Tanggal', 185, y, { width: 65 })
+        .text('Supplier', 255, y, { width: 115 })
+        .text('Marketlist', 375, y, { width: 85 })
+        .text('Total', 465, y, { width: 85, align: 'right' });
+      doc.moveTo(50, y + 15).lineTo(550, y + 15).stroke('#cccccc');
+      return y + 22;
+    };
+
+    doc
+      .fontSize(20)
+      .font('Helvetica-Bold')
+      .text('LAPORAN INVOICE', 50, 50)
+      .fontSize(11)
+      .font('Helvetica')
+      .text(`Periode: ${formatDate(dateRange.startDate)} - ${formatDate(dateRange.endDate)}`, 50, 88)
+      .text(`Jumlah invoice: ${invoices.length}`, 50, 106)
+      .text(`Total invoice: ${formatAmount(invoiceTotal)}`, 50, 124);
+
+    let y = drawHeader(160);
+    doc.fontSize(8).font('Helvetica');
+    for (const invoice of invoices) {
+      if (y > 735) {
+        doc.addPage();
+        doc.fontSize(12).font('Helvetica-Bold').text('LAPORAN INVOICE (LANJUTAN)', 50, 25);
+        y = drawHeader(50);
+        doc.fontSize(8).font('Helvetica');
+      }
+
+      const suppliers = [...new Set(
+        (invoice.items || []).map((item) => item.supplier_name).filter(Boolean)
+      )];
+      if (suppliers.length === 0 && invoice.supplier_id?.name) {
+        suppliers.push(invoice.supplier_id.name);
+      }
+      doc
+        .text(invoice.invoice_number || '', 50, y, { width: 130, ellipsis: true })
+        .text(new Date(invoice.invoice_date).toLocaleDateString('id-ID'), 185, y, { width: 65 })
+        .text(suppliers.join(', ') || 'Supplier Rekanan', 255, y, { width: 115, ellipsis: true })
+        .text(invoice.marketlist_id?.marketlist_number || '-', 375, y, { width: 85, ellipsis: true })
+        .text(formatAmount(invoice.grand_total), 465, y, { width: 85, align: 'right' });
+      y += 18;
+      doc.moveTo(50, y - 3).lineTo(550, y - 3).stroke('#eeeeee');
+    }
+
+    invoices.forEach((invoice) => {
+      doc.addPage();
+      this.renderInvoice(doc, invoice);
+    });
+    doc.end();
+  }
+
   generateInvoicesPdf(
     invoices,
     res,

@@ -12,8 +12,8 @@ const toLocalDateInput = (date) => {
 
 const formatAmount = (value) => `Rp ${(Number(value) || 0).toLocaleString('id-ID')}`;
 
-const getCurrentWeekRange = () => {
-  const start = new Date();
+const getWeekRangeForDate = (value) => {
+  const start = new Date(`${value}T12:00:00`);
   start.setDate(start.getDate() - ((start.getDay() + 1) % 7));
   start.setHours(0, 0, 0, 0);
   const end = new Date(start);
@@ -21,11 +21,25 @@ const getCurrentWeekRange = () => {
   return { startDate: toLocalDateInput(start), endDate: toLocalDateInput(end) };
 };
 
+const getCurrentWeekRange = () => getWeekRangeForDate(toLocalDateInput(new Date()));
+
+const getMonthRange = (value) => {
+  const [year, month] = value.split('-').map(Number);
+  if (!year || !month) return { startDate: '', endDate: '' };
+  return {
+    startDate: `${year}-${String(month).padStart(2, '0')}-01`,
+    endDate: toLocalDateInput(new Date(year, month, 0))
+  };
+};
+
 const shiftDateInput = (value, days) => {
   const date = new Date(`${value}T00:00:00`);
   date.setDate(date.getDate() + days);
   return toLocalDateInput(date);
 };
+
+const isValidInvoiceDateRangeOrder = (startDate, endDate) =>
+  Boolean(startDate && endDate && startDate <= endDate);
 
 const isValidInvoiceDateRange = (startDate, endDate) => {
   if (!startDate || !endDate) return false;
@@ -56,6 +70,9 @@ export default function InvoicesPage() {
   const [weeklyCreditAmount, setWeeklyCreditAmount] = useState('');
   const [weeklyCreditReference, setWeeklyCreditReference] = useState('');
   const [recordingWeeklyCredit, setRecordingWeeklyCredit] = useState(false);
+  const [invoicePeriod, setInvoicePeriod] = useState('weekly');
+  const [exportingInvoicePdf, setExportingInvoicePdf] = useState(false);
+  const [exportingInvoiceExcel, setExportingInvoiceExcel] = useState(false);
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -96,6 +113,13 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     const { startDate, endDate } = invoiceDateRange;
+    if (invoicePeriod !== 'weekly') {
+      setWeeklySummary(null);
+      setWeeklySummaryError('');
+      setWeeklySummaryLoading(false);
+      return undefined;
+    }
+
     if (!isValidInvoiceDateRange(startDate, endDate)) {
       setWeeklySummary(null);
       setWeeklySummaryError(
@@ -127,7 +151,7 @@ export default function InvoicesPage() {
     return () => {
       active = false;
     };
-  }, [invoiceDateRange]);
+  }, [invoiceDateRange, invoicePeriod]);
 
   const handleGenerate = async (e) => {
     e.preventDefault();
@@ -164,14 +188,61 @@ export default function InvoicesPage() {
     window.open(url, '_blank');
   };
 
-  const handleDownloadWeeklyPdf = () => {
+  const handleDownloadInvoicePdf = async () => {
     const { startDate, endDate } = invoiceDateRange;
-    window.open(api.getWeeklyInvoicePdfUrl(startDate, endDate), '_blank');
+    if (!isValidInvoiceDateRangeOrder(startDate, endDate)) {
+      alert('Pilih rentang tanggal invoice yang valid.');
+      return;
+    }
+
+    setExportingInvoicePdf(true);
+    try {
+      await api.downloadInvoicePeriodPdf(startDate, endDate, invoicePeriod === 'weekly');
+    } catch (error) {
+      alert(error.message || 'Gagal mengekspor invoice ke PDF.');
+    } finally {
+      setExportingInvoicePdf(false);
+    }
   };
 
   const handleDownloadDebtPdf = () => {
     const { startDate, endDate } = invoiceDateRange;
     window.open(api.getDebtReportPdfUrl(startDate, endDate), '_blank');
+  };
+
+  const handleDownloadInvoiceExcel = async () => {
+    const { startDate, endDate } = invoiceDateRange;
+    if (!isValidInvoiceDateRangeOrder(startDate, endDate)) {
+      alert('Pilih rentang tanggal invoice yang valid.');
+      return;
+    }
+
+    setExportingInvoiceExcel(true);
+    try {
+      await api.downloadInvoicePeriodExcel(startDate, endDate);
+    } catch (error) {
+      alert(error.message || 'Gagal mengekspor invoice ke Excel.');
+    } finally {
+      setExportingInvoiceExcel(false);
+    }
+  };
+
+  const handleInvoicePeriodChange = (period) => {
+    const today = toLocalDateInput(new Date());
+    const anchorDate = invoiceDateRange.startDate <= today && invoiceDateRange.endDate >= today
+      ? today
+      : invoiceDateRange.startDate || today;
+    setInvoicePeriod(period);
+    setWeeklyCreditAmount('');
+    setWeeklyCreditReference('');
+
+    if (period === 'daily') {
+      setInvoiceDateRange({ startDate: anchorDate, endDate: anchorDate });
+    } else if (period === 'weekly') {
+      setInvoiceDateRange(getWeekRangeForDate(anchorDate));
+    } else if (period === 'monthly') {
+      setInvoiceDateRange(getMonthRange(anchorDate.slice(0, 7)));
+    }
   };
 
   const handleRecordWeeklyCredit = async (event) => {
@@ -307,9 +378,9 @@ export default function InvoicesPage() {
           <div className="space-y-1">
             <h3 className="font-bold text-sm text-slate-800">Unduh Invoice Per Rentang Tanggal</h3>
             <p className="text-xs text-slate-500">
-              Pilih periode Sabtu sampai Jumat. Ringkasan tagihan menjadi halaman pertama, diikuti semua invoice dalam satu PDF.
+              Pilih periode harian, mingguan (Sabtu–Jumat), bulanan, atau rentang custom. PDF memuat ringkasan dan detail invoice.
             </p>
-            {weeklySummaryLoading ? (
+            {invoicePeriod !== 'weekly' ? null : weeklySummaryLoading ? (
               <p className="text-xs text-slate-500">Menghitung total invoice...</p>
             ) : weeklySummaryError ? (
               <p role="alert" className="text-xs font-semibold text-rose-700">{weeklySummaryError}</p>
@@ -399,61 +470,145 @@ export default function InvoicesPage() {
               </div>
             ) : null}
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1 text-xs font-semibold text-slate-600">
-              <span>Dari tanggal (Sabtu)</span>
-              <input
-                type="date"
-                value={invoiceDateRange.startDate}
-                onChange={(event) => {
-                  setWeeklyCreditAmount('');
-                  setWeeklyCreditReference('');
-                  setInvoiceDateRange((range) => ({
+              <span>Periode ekspor</span>
+              <select
+                value={invoicePeriod}
+                onChange={(event) => handleInvoicePeriodChange(event.target.value)}
+                className="block min-w-36 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+              >
+                <option value="daily">Harian</option>
+                <option value="weekly">Mingguan</option>
+                <option value="monthly">Bulanan</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            {invoicePeriod === 'daily' && (
+              <label className="space-y-1 text-xs font-semibold text-slate-600">
+                <span>Tanggal</span>
+                <input
+                  type="date"
+                  value={invoiceDateRange.startDate}
+                  onChange={(event) => setInvoiceDateRange({
                     startDate: event.target.value,
-                    endDate: event.target.value ? shiftDateInput(event.target.value, 6) : ''
-                  }));
-                }}
-                className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
-              />
-            </label>
-            <label className="space-y-1 text-xs font-semibold text-slate-600">
-              <span>Sampai tanggal (Jumat)</span>
-              <input
-                type="date"
-                value={invoiceDateRange.endDate}
-                onChange={(event) => {
-                  setWeeklyCreditAmount('');
-                  setWeeklyCreditReference('');
-                  setInvoiceDateRange((range) => ({
-                    startDate: event.target.value ? shiftDateInput(event.target.value, -6) : '',
                     endDate: event.target.value
-                  }));
-                }}
-                className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
-              />
-            </label>
+                  })}
+                  className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                />
+              </label>
+            )}
+            {invoicePeriod === 'monthly' && (
+              <label className="space-y-1 text-xs font-semibold text-slate-600">
+                <span>Bulan</span>
+                <input
+                  type="month"
+                  value={invoiceDateRange.startDate.slice(0, 7)}
+                  onChange={(event) => setInvoiceDateRange(getMonthRange(event.target.value))}
+                  className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                />
+              </label>
+            )}
+            {invoicePeriod === 'weekly' && (
+              <>
+                <label className="space-y-1 text-xs font-semibold text-slate-600">
+                  <span>Dari tanggal (Sabtu)</span>
+                  <input
+                    type="date"
+                    value={invoiceDateRange.startDate}
+                    onChange={(event) => {
+                      setWeeklyCreditAmount('');
+                      setWeeklyCreditReference('');
+                      setInvoiceDateRange((range) => ({
+                        startDate: event.target.value,
+                        endDate: event.target.value ? shiftDateInput(event.target.value, 6) : ''
+                      }));
+                    }}
+                    className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-slate-600">
+                  <span>Sampai tanggal (Jumat)</span>
+                  <input
+                    type="date"
+                    value={invoiceDateRange.endDate}
+                    onChange={(event) => {
+                      setWeeklyCreditAmount('');
+                      setWeeklyCreditReference('');
+                      setInvoiceDateRange((range) => ({
+                        startDate: event.target.value ? shiftDateInput(event.target.value, -6) : '',
+                        endDate: event.target.value
+                      }));
+                    }}
+                    className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                  />
+                </label>
+              </>
+            )}
+            {invoicePeriod === 'custom' && (
+              <>
+                <label className="space-y-1 text-xs font-semibold text-slate-600">
+                  <span>Dari tanggal</span>
+                  <input
+                    type="date"
+                    value={invoiceDateRange.startDate}
+                    onChange={(event) => setInvoiceDateRange((range) => ({
+                      ...range,
+                      startDate: event.target.value
+                    }))}
+                    className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-slate-600">
+                  <span>Sampai tanggal</span>
+                  <input
+                    type="date"
+                    value={invoiceDateRange.endDate}
+                    onChange={(event) => setInvoiceDateRange((range) => ({
+                      ...range,
+                      endDate: event.target.value
+                    }))}
+                    className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
+                  />
+                </label>
+              </>
+            )}
             <button
               type="button"
-              onClick={handleDownloadWeeklyPdf}
+              onClick={handleDownloadInvoicePdf}
               disabled={
-                !isValidInvoiceDateRange(invoiceDateRange.startDate, invoiceDateRange.endDate) ||
-                weeklySummaryLoading ||
-                !weeklySummary?.invoice_count
+                !isValidInvoiceDateRangeOrder(invoiceDateRange.startDate, invoiceDateRange.endDate) ||
+                exportingInvoicePdf ||
+                (invoicePeriod === 'weekly' && (weeklySummaryLoading || !weeklySummary?.invoice_count))
               }
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               <CalendarDays className="w-4 h-4" />
-              Unduh 1 PDF
+              {exportingInvoicePdf ? 'Menyiapkan PDF...' : 'Ekspor PDF'}
             </button>
             <button
               type="button"
-              onClick={handleDownloadDebtPdf}
-              disabled={!isValidInvoiceDateRange(invoiceDateRange.startDate, invoiceDateRange.endDate)}
-              className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
+              onClick={handleDownloadInvoiceExcel}
+              disabled={
+                !isValidInvoiceDateRangeOrder(invoiceDateRange.startDate, invoiceDateRange.endDate) ||
+                exportingInvoiceExcel
+              }
+              className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               <FileDown className="w-4 h-4" />
-              Unduh Hutang + Invoice
+              {exportingInvoiceExcel ? 'Menyiapkan Excel...' : 'Ekspor Excel'}
             </button>
+            {invoicePeriod === 'weekly' && (
+              <button
+                type="button"
+                onClick={handleDownloadDebtPdf}
+                disabled={!isValidInvoiceDateRange(invoiceDateRange.startDate, invoiceDateRange.endDate)}
+                className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
+              >
+                <FileDown className="w-4 h-4" />
+                Unduh Hutang + Invoice
+              </button>
+            )}
           </div>
         </div>
 

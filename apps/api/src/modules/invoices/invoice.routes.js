@@ -9,6 +9,8 @@ const { ROLES } = require('@purchasing/constants');
 
 router.use(authenticate);
 
+router.get('/export/pdf', invoiceController.downloadPeriodPdf);
+router.get('/export/excel', invoiceController.downloadPeriodExcel);
 // PDF download routes support direct viewing/downloading in browser (window.open or direct URL).
 router.get('/weekly-summary', invoiceController.weeklySummary);
 router.get('/weekly-pdf', invoiceController.downloadWeeklyPdf);

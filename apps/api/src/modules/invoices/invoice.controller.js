@@ -1,5 +1,6 @@
 const invoiceService = require('./invoice.service');
 const invoicePdfService = require('./invoice-pdf.service');
+const invoiceExcelService = require('./invoice-excel.service');
 const invoicePeriodCreditService = require('./invoice-period-credit.service');
 const overheadService = require('../overheads/overhead.service');
 const purchaseService = require('../purchases/purchase.service');
@@ -143,6 +144,61 @@ class InvoiceController {
       return sendError(
         res,
         'Failed to generate weekly PDF',
+        error.message,
+        error.statusCode || 500
+      );
+    }
+  }
+
+  async downloadPeriodPdf(req, res) {
+    try {
+      const { startDate, endDate } = req.query;
+      const invoices = await invoiceService.getInvoicesForDateRange(startDate, endDate);
+      if (invoices.length === 0) {
+        return sendError(res, 'Tidak ada invoice pada rentang tanggal yang dipilih.', null, 404);
+      }
+
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="invoice-${startDate}-${endDate}.pdf"`
+      );
+      invoicePdfService.generateInvoicePeriodPdf(invoices, res, { startDate, endDate });
+    } catch (error) {
+      return sendError(
+        res,
+        'Gagal mengekspor invoice ke PDF',
+        error.message,
+        error.statusCode || 500
+      );
+    }
+  }
+
+  async downloadPeriodExcel(req, res) {
+    try {
+      const { startDate, endDate } = req.query;
+      const invoices = await invoiceService.getInvoicesForDateRange(startDate, endDate);
+      if (invoices.length === 0) {
+        return sendError(res, 'Tidak ada invoice pada rentang tanggal yang dipilih.', null, 404);
+      }
+
+      const workbook = await invoiceExcelService.generateInvoicesExcel(
+        invoices,
+        { startDate, endDate }
+      );
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="invoice-${startDate}-${endDate}.xlsx"`
+      );
+      return res.send(workbook);
+    } catch (error) {
+      return sendError(
+        res,
+        'Gagal mengekspor invoice ke Excel',
         error.message,
         error.statusCode || 500
       );

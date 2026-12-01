@@ -177,6 +177,49 @@ class InvoiceService {
       .sort({ invoice_date: 1, invoice_number: 1 });
   }
 
+  async getInvoicesForDateRange(startDate, endDate) {
+    const parseDate = (value) => {
+      if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        const error = new Error('Tanggal awal dan akhir harus berformat YYYY-MM-DD.');
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const [year, month, day] = value.split('-').map(Number);
+      const dateNumber = Date.UTC(year, month - 1, day);
+      const parsed = new Date(dateNumber);
+      if (
+        parsed.getUTCFullYear() !== year ||
+        parsed.getUTCMonth() !== month - 1 ||
+        parsed.getUTCDate() !== day
+      ) {
+        const error = new Error('Rentang tanggal invoice tidak valid.');
+        error.statusCode = 400;
+        throw error;
+      }
+      return dateNumber;
+    };
+
+    const startDateNumber = parseDate(startDate);
+    const endDateNumber = parseDate(endDate);
+    if (startDateNumber > endDateNumber) {
+      const error = new Error('Tanggal awal tidak boleh melewati tanggal akhir.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const wibOffset = 7 * 60 * 60 * 1000;
+    const start = new Date(startDateNumber - wibOffset);
+    const end = new Date(endDateNumber + 86400000 - wibOffset - 1);
+    return Invoice.find({
+      invoice_date: { $gte: start, $lte: end },
+      status: { $ne: INVOICE_STATUS.CANCELLED }
+    })
+      .populate('supplier_id', 'name code phone')
+      .populate('marketlist_id', 'marketlist_number date required_date status')
+      .sort({ invoice_date: 1, invoice_number: 1 });
+  }
+
   async getInvoicesForMarketlists(marketlistIds) {
     if (marketlistIds.length === 0) return [];
 
