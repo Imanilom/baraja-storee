@@ -45,6 +45,12 @@ const CashTransactionSchema = new mongoose.Schema(
       type: String,
       default: '' // No. referensi transfer / resi ATM / bukti kuitansi
     },
+    statement_fingerprint: {
+      type: String,
+      default: undefined,
+      unique: true,
+      sparse: true
+    },
     date: {
       type: Date,
       default: Date.now,

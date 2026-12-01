@@ -10,6 +10,7 @@ const Overhead = require('../src/modules/overheads/overhead.model');
 const OverheadPayment = require('../src/modules/overheads/overhead-payment.model');
 const {
   reconcileCashWithdrawals,
+  createCashWithdrawalFromStatement,
   getCashOverheadOptions,
   saveCashWithdrawalReconciliations
 } = require('../src/modules/cash-flow/cash-withdrawal-reconciliation.service');
@@ -21,6 +22,7 @@ const run = async () => {
 
   try {
     await mongoose.connect(mongod.getUri());
+    await CashTransaction.init();
     const userId = new mongoose.Types.ObjectId();
     const supplier = await Supplier.create({ name: 'Supplier Tunai', code: 'SUP-TUNAI' });
     const withdrawal = await CashTransaction.create({
@@ -102,6 +104,38 @@ const run = async () => {
     });
     assert.strictEqual(preview.summary.rows_with_withdrawal_candidates, 1);
     assert.strictEqual(preview.rows[0].candidates[0].id, String(withdrawal._id));
+
+    const remittanceRow = {
+      rowNumber: 11,
+      date: '2026-11-12T04:33:47.000Z',
+      description: 'TR TO REMITT OCTOmobile TO BARA ADISULIANTO 001462023398 SSPIIDJA bb brj holland bakery',
+      reference: 'SSPIIDJA',
+      amount: 150000
+    };
+    const manuallyClassified = await createCashWithdrawalFromStatement({
+      row: remittanceRow,
+      user: { _id: userId }
+    });
+    const retryClassification = await createCashWithdrawalFromStatement({
+      row: remittanceRow,
+      user: { _id: userId }
+    });
+    assert.strictEqual(manuallyClassified.id, retryClassification.id);
+    assert.strictEqual(
+      await CashTransaction.countDocuments({
+        statement_fingerprint: { $exists: true, $ne: '' }
+      }),
+      1
+    );
+    const createdCashTransaction = await CashTransaction.findById(manuallyClassified.id);
+    assert.strictEqual(createdCashTransaction.type, 'withdrawal');
+    assert.strictEqual(createdCashTransaction.amount, 150000);
+    assert.strictEqual(createdCashTransaction.description, remittanceRow.description);
+    const manualPreview = await reconcileCashWithdrawals({
+      rows: [remittanceRow],
+      debitMode: 'positive'
+    });
+    assert.strictEqual(manualPreview.rows[0].candidates[0].id, manuallyClassified.id);
 
     const overheadOptions = await getCashOverheadOptions(withdrawal._id);
     assert.deepStrictEqual(overheadOptions.options.map((option) => option.key).sort(), [

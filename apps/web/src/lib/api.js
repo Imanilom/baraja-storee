@@ -265,6 +265,19 @@ export const api = {
 
   // Profit & Loss (Laba Rugi) with OAuth 2
   getProfitLoss: (params = '') => fetchApi(`/finance/profit-loss${params}`),
+  getFinancialStatements: (params = '') => fetchApi(`/finance/statements${params}`),
+  getOpeningBalances: () => fetchApi('/finance/opening-balances'),
+  saveOpeningBalances: (data) =>
+    fetchApi('/finance/opening-balances', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  getFinancialJournals: (params = '') => fetchApi(`/finance/journals${params}`),
+  createFinancialJournal: (data) =>
+    fetchApi('/finance/journals', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
 
   // Purchase Transactions (Pencatatan Pembelian ke Supplier)
   getPurchases: (params = '') => fetchApi(`/purchases${params}`),
@@ -309,6 +322,11 @@ export const api = {
     }),
   reconcileCashWithdrawals: (data) =>
     fetchApi('/cash-flow/reconciliation/cash-withdrawals', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  createCashWithdrawalFromStatement: (data) =>
+    fetchApi('/cash-flow/reconciliation/cash-withdrawals/create', {
       method: 'POST',
       body: JSON.stringify(data)
     }),

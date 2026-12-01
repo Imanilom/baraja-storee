@@ -52,6 +52,12 @@ router.post(
   cashFlowController.reconcileCashWithdrawals
 );
 
+router.post(
+  '/reconciliation/cash-withdrawals/create',
+  authorize(ROLES.ADMIN, ROLES.PURCHASING, ROLES.ACCOUNTING, ROLES.MANAGEMENT, ROLES.LEADER),
+  cashFlowController.createCashWithdrawalFromStatement
+);
+
 router.get(
   '/reconciliation/cash-withdrawals/:withdrawalId/overheads',
   authorize(ROLES.ADMIN, ROLES.PURCHASING, ROLES.ACCOUNTING, ROLES.MANAGEMENT, ROLES.LEADER),

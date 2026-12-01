@@ -1,0 +1,155 @@
+const assert = require('assert');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+require('../src/database/registerModels');
+const financialStatements = require('../src/modules/finance/financial-statements.service');
+const profitLossService = require('../src/modules/finance/profit-loss.service');
+const FinancialJournal = require('../src/modules/finance/financial-journal.model');
+
+const run = async () => {
+  const mongod = await MongoMemoryServer.create({
+    binary: { version: '7.0.11' }
+  });
+  const originalCalculateProfitLoss = profitLossService.calculateProfitLoss;
+  let includeClearingPayment = false;
+
+  try {
+    await mongoose.connect(mongod.getUri());
+    profitLossService.calculateProfitLoss = async () => ({
+      summary: {
+        total_revenue: includeClearingPayment ? 100 : 0,
+        total_cogs: 0,
+        known_cogs: 0,
+        cogs_complete: true,
+        operating_expenses: 0,
+        net_profit: includeClearingPayment ? 100 : 0
+      },
+      payment_breakdown: includeClearingPayment
+        ? [{ method: 'unknown-method', total_income: 100 }]
+        : []
+    });
+
+    await assert.rejects(
+      financialStatements.service.saveOpeningBalance({
+        effective_date: '2025-01-01',
+        balances: [
+          { account_code: '1020', amount: 1000 },
+          { account_code: '3010', amount: 900 }
+        ]
+      }),
+      /Saldo awal belum seimbang/
+    );
+
+    await financialStatements.service.saveOpeningBalance({
+      effective_date: '2025-01-01',
+      balances: [
+        { account_code: '1020', amount: 1000 },
+        { account_code: '3010', amount: 1000 }
+      ]
+    });
+
+    await financialStatements.service.createManualJournal({
+      entry_date: '2025-01-02',
+      description: 'Pembelian aset tetap',
+      lines: [
+        { account_code: '1060', debit: 100, credit: 0 },
+        {
+          account_code: '1020',
+          debit: 0,
+          credit: 100,
+          cash_flow_activity: 'investing'
+        }
+      ]
+    });
+    await financialStatements.service.createManualJournal({
+      entry_date: '2025-01-03',
+      description: 'Penyusutan aset tetap',
+      lines: [
+        { account_code: '6010', debit: 20, credit: 0 },
+        { account_code: '1590', debit: 0, credit: 20 }
+      ]
+    });
+    await financialStatements.service.createManualJournal({
+      entry_date: '2025-01-04',
+      description: 'Transfer bank ke kas',
+      lines: [
+        {
+          account_code: '1010',
+          debit: 50,
+          credit: 0,
+          cash_flow_activity: 'transfer'
+        },
+        {
+          account_code: '1020',
+          debit: 0,
+          credit: 50,
+          cash_flow_activity: 'transfer'
+        }
+      ]
+    });
+
+    await assert.rejects(
+      financialStatements.service.createManualJournal({
+        entry_date: '2024-12-31',
+        description: 'Tanggal sebelum saldo awal',
+        lines: [
+          { account_code: '1060', debit: 10, credit: 0 },
+          { account_code: '1020', debit: 0, credit: 10 }
+        ]
+      }),
+      /Tanggal jurnal tidak boleh sebelum tanggal saldo awal/
+    );
+
+    await assert.rejects(
+      financialStatements.service.createManualJournal({
+        entry_date: '2025-01-04',
+        description: 'Jurnal tidak seimbang',
+        lines: [
+          { account_code: '1060', debit: 10, credit: 0 },
+          { account_code: '1020', debit: 0, credit: 9 }
+        ]
+      }),
+      /tidak seimbang/
+    );
+
+    const report = await financialStatements.service.getStatements({
+      startDate: '2025-01-01',
+      endDate: '2025-01-31'
+    });
+    assert.strictEqual(report.balance_sheet.balanced, true);
+    assert.strictEqual(report.balance_sheet.total_assets, 980);
+    assert.strictEqual(report.balance_sheet.total_equity, 980);
+    assert.strictEqual(report.income_statement.net_profit, -20);
+    assert.strictEqual(report.cash_flow_statement.opening_cash_and_bank, 1000);
+    assert.strictEqual(report.cash_flow_statement.ending_cash_and_bank, 900);
+    assert.strictEqual(report.cash_flow_statement.net_change, -100);
+    assert.strictEqual(report.cash_flow_statement.activities[1].outflow, 100);
+    assert.strictEqual(
+      report.warnings.some((warning) => warning.includes('tanpa klasifikasi arus kas')),
+      false
+    );
+    assert.strictEqual(await FinancialJournal.countDocuments({ source_type: 'manual_journal' }), 3);
+
+    includeClearingPayment = true;
+    const reportWithClearing = await financialStatements.service.getStatements({
+      startDate: '2025-01-01',
+      endDate: '2025-01-31'
+    });
+    assert.strictEqual(reportWithClearing.balance_sheet.balanced, true);
+    assert.strictEqual(reportWithClearing.cash_flow_statement.opening_cash_and_bank, 1000);
+    assert.strictEqual(reportWithClearing.cash_flow_statement.ending_cash_and_bank, 1000);
+    assert.strictEqual(reportWithClearing.cash_flow_statement.net_change, 0);
+    assert.strictEqual(reportWithClearing.cash_flow_statement.activities[0].inflow, 100);
+
+    console.log('Financial statements and manual journal tests passed.');
+  } finally {
+    profitLossService.calculateProfitLoss = originalCalculateProfitLoss;
+    await mongoose.disconnect();
+    await mongod.stop();
+  }
+};
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -4,6 +4,7 @@ const { reconcilePurchaseMutations } = require('./purchase-reconciliation.servic
 const { savePurchaseReconciliations } = require('./purchase-reconciliation-persistence.service');
 const {
   reconcileCashWithdrawals,
+  createCashWithdrawalFromStatement,
   getCashOverheadOptions,
   saveCashWithdrawalReconciliations
 } = require('./cash-withdrawal-reconciliation.service');
@@ -86,6 +87,22 @@ class CashFlowController {
     }
   }
 
+  async createCashWithdrawalFromStatement(req, res, next) {
+    try {
+      const data = await createCashWithdrawalFromStatement({
+        row: req.body.row,
+        user: req.user
+      });
+      return res.status(200).json({
+        success: true,
+        message: 'Mutasi ditandai sebagai tarik tunai Bank ke Kas.',
+        data
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getCashOverheadOptions(req, res, next) {
     try {
       const result = await getCashOverheadOptions(req.params.withdrawalId);
@@ -126,7 +143,9 @@ class CashFlowController {
 
   async recordWithdrawal(req, res, next) {
     try {
-      const trx = await cashFlowService.recordWithdrawal(req.body, req.user);
+      const withdrawalData = { ...req.body };
+      delete withdrawalData.statement_fingerprint;
+      const trx = await cashFlowService.recordWithdrawal(withdrawalData, req.user);
       return res.status(201).json({
         success: true,
         message: 'Tarik tunai berhasil dicatat. Saldo rekening berkurang dan saldo kas bertambah.',

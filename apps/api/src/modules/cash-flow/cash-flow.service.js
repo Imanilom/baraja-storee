@@ -136,30 +136,52 @@ class CashFlowService {
       reference_number = '',
       date = new Date(),
       attachment = '',
-      notes = ''
+      notes = '',
+      statement_fingerprint: statementFingerprint = ''
     } = data;
 
     const numAmount = Number(amount);
     if (!numAmount || numAmount <= 0) {
       throw new Error('Nominal tarik tunai harus lebih dari 0.');
     }
+    if (statementFingerprint && !/^[a-f\d]{64}$/i.test(statementFingerprint)) {
+      throw new Error('Identitas mutasi tarik tunai tidak valid.');
+    }
+    if (statementFingerprint) {
+      const existing = await CashTransaction.findOne({
+        statement_fingerprint: statementFingerprint
+      });
+      if (existing) return existing;
+    }
 
     const transactionNumber = await this.generateTransactionNumber('TT');
 
-    const trx = await CashTransaction.create({
-      transaction_number: transactionNumber,
-      type: 'withdrawal',
-      source_account: 'bank', // Keluar dari Rekening Bank
-      to_account: 'cash',      // Masuk ke Kas Tunai
-      amount: numAmount,
-      category: 'tarik_tunai',
-      description: description.trim(),
-      reference_number: reference_number.trim(),
-      date: new Date(date),
-      attachment,
-      notes: notes.trim(),
-      created_by: user?._id
-    });
+    let trx;
+    try {
+      trx = await CashTransaction.create({
+        transaction_number: transactionNumber,
+        type: 'withdrawal',
+        source_account: 'bank', // Keluar dari Rekening Bank
+        to_account: 'cash',      // Masuk ke Kas Tunai
+        amount: numAmount,
+        category: 'tarik_tunai',
+        description: description.trim(),
+        reference_number: reference_number.trim(),
+        date: new Date(date),
+        attachment,
+        notes: notes.trim(),
+        ...(statementFingerprint ? { statement_fingerprint: statementFingerprint } : {}),
+        created_by: user?._id
+      });
+    } catch (error) {
+      if (statementFingerprint && error.code === 11000) {
+        const existing = await CashTransaction.findOne({
+          statement_fingerprint: statementFingerprint
+        });
+        if (existing) return existing;
+      }
+      throw error;
+    }
 
     await ActivityLog.create({
       user_id: user?._id,

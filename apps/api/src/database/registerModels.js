@@ -30,3 +30,4 @@ require('../modules/waste/waste.model');
 require('../modules/cash-flow/purchase-reconciliation.model');
 require('../modules/cash-flow/supplier-bank-alias.model');
 require('../modules/cash-flow/cash-withdrawal-reconciliation.model');
+require('../modules/finance/financial-journal.model');

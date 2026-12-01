@@ -23,7 +23,9 @@ import {
   ClipboardCheck,
   BookOpen,
   Clock3,
-  FileBarChart
+  FileBarChart,
+  Scale,
+  BookOpenCheck
 } from 'lucide-react';
 import { clearStoredAuth, getStoredUser } from '../lib/api';
 import { useEffect, useState } from 'react';
@@ -54,6 +56,12 @@ const navigation = [
     href: '/products',
     icon: Boxes,
     roles: ['admin', 'management', 'purchasing', 'leader', 'staff']
+  },
+  {
+    name: 'Konversi Bahan Baku',
+    href: '/conversions',
+    icon: Scale,
+    roles: ['admin', 'management', 'purchasing', 'leader']
   },
   {
     name: 'Harga Terbaru & Tren',
@@ -127,6 +135,12 @@ const navigation = [
     icon: DollarSign,
     roles: ['admin', 'management', 'accounting'],
     highlight: true
+  },
+  {
+    name: 'Laporan Keuangan SAK EMKM',
+    href: '/financial-statements',
+    icon: BookOpenCheck,
+    roles: ['admin', 'management', 'accounting']
   },
   {
     name: 'Manajemen User & RBAC',

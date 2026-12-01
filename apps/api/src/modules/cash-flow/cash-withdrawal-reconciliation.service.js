@@ -5,6 +5,7 @@ const Purchase = require('../purchases/purchase.model');
 const Overhead = require('../overheads/overhead.model');
 const OverheadPayment = require('../overheads/overhead-payment.model');
 const CashWithdrawalReconciliation = require('./cash-withdrawal-reconciliation.model');
+const cashFlowService = require('./cash-flow.service');
 const {
   isCreditDirection,
   isDebitDirection,
@@ -158,6 +159,41 @@ const reconcileCashWithdrawals = async ({ rows, debitMode = 'positive' } = {}) =
     },
     rows: rowsWithCandidates
   };
+};
+
+const createCashWithdrawalFromStatement = async ({ row, user } = {}) => {
+  const [statementRow] = statementRows([row], 'positive');
+  if (!statementRow || !parseStatementDate(statementRow.date) || !statementRow.description) {
+    throw makeError('Pilih mutasi debit dengan tanggal dan keterangan yang valid.');
+  }
+  const fingerprint = createFingerprint(statementRow);
+  const existingReconciliation = await CashWithdrawalReconciliation.findOne({ fingerprint })
+    .select('cash_transaction_id')
+    .lean();
+  if (existingReconciliation) {
+    const alreadyReconciled = await CashTransaction.findById(
+      existingReconciliation.cash_transaction_id
+    )
+      .select('_id transaction_number description reference_number date amount')
+      .lean();
+    if (!alreadyReconciled) {
+      throw makeError('Rekonsiliasi mutasi ini tidak memiliki transaksi tarik tunai.', 409);
+    }
+    return formatCashWithdrawal(alreadyReconciled, true);
+  }
+
+  const withdrawal = await cashFlowService.recordWithdrawal({
+    amount: statementRow.amount,
+    description: statementRow.description,
+    reference_number: statementRow.reference,
+    date: parseStatementDate(statementRow.date),
+    notes: 'Dibuat dengan pemetaan manual dari mutasi rekening bank.',
+    statement_fingerprint: fingerprint
+  }, user);
+  const savedReconciliation = await CashWithdrawalReconciliation.findOne({ fingerprint })
+    .select('_id')
+    .lean();
+  return formatCashWithdrawal(withdrawal, Boolean(savedReconciliation));
 };
 
 const getCashOverheadOptions = async (withdrawalId) => {
@@ -494,6 +530,7 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
 
 module.exports = {
   reconcileCashWithdrawals,
+  createCashWithdrawalFromStatement,
   getCashOverheadOptions,
   saveCashWithdrawalReconciliations
 };

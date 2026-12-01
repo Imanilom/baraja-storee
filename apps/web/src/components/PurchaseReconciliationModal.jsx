@@ -79,6 +79,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
   const [overheadHasMore, setOverheadHasMore] = useState({});
   const [selectedOverheads, setSelectedOverheads] = useState({});
   const [loadingOverheads, setLoadingOverheads] = useState({});
+  const [creatingWithdrawalRows, setCreatingWithdrawalRows] = useState({});
   const [withdrawalSaveResult, setWithdrawalSaveResult] = useState(null);
   const [error, setError] = useState('');
   const [loadingFile, setLoadingFile] = useState(false);
@@ -93,6 +94,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
     setOverheadHasMore({});
     setSelectedOverheads({});
     setLoadingOverheads({});
+    setCreatingWithdrawalRows({});
     setWithdrawalSaveResult(null);
   };
 
@@ -270,6 +272,53 @@ export default function PurchaseReconciliationModal({ onClose }) {
     }
   };
 
+  const handleCreateWithdrawalFromStatement = async (row) => {
+    setError('');
+    setWithdrawalSaveResult(null);
+    setCreatingWithdrawalRows((current) => ({ ...current, [row.rowNumber]: true }));
+    try {
+      const response = await api.createCashWithdrawalFromStatement({
+        row: {
+          rowNumber: row.rowNumber,
+          date: row.date,
+          description: row.description,
+          reference: row.reference,
+          amount: row.amount
+        }
+      });
+      const candidate = response?.data;
+      if (!candidate?.id) {
+        throw new Error('Transaksi tarik tunai hasil pemetaan tidak valid.');
+      }
+      setWithdrawalResult((current) => {
+        if (!current) return current;
+        const rows = current.rows.map((item) => item.rowNumber === row.rowNumber
+          ? {
+            ...item,
+            candidates: [
+              candidate,
+              ...item.candidates.filter((option) => option.id !== candidate.id)
+            ]
+          }
+          : item
+        );
+        return {
+          ...current,
+          rows,
+          summary: {
+            ...current.summary,
+            rows_with_withdrawal_candidates: rows.filter((item) => item.candidates.length > 0).length
+          }
+        };
+      });
+      await handleWithdrawalSelection(row.rowNumber, candidate.id);
+    } catch (requestError) {
+      setError(requestError.message || 'Mutasi gagal ditandai sebagai tarik tunai.');
+    } finally {
+      setCreatingWithdrawalRows((current) => ({ ...current, [row.rowNumber]: false }));
+    }
+  };
+
   const handleSaveWithdrawalResults = async () => {
     if (!withdrawalResult) return;
     const rows = withdrawalResult.rows
@@ -432,7 +481,6 @@ export default function PurchaseReconciliationModal({ onClose }) {
               {error}
             </div>
           )}
-
           {result && (
             <section aria-live="polite" className="space-y-4 border-t border-slate-200 pt-5">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -767,21 +815,14 @@ export default function PurchaseReconciliationModal({ onClose }) {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Tarik tunai dan pemetaan penggunaan dana</h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Cocokkan mutasi bank ke transaksi tarik tunai yang sudah dicatat. Lalu tautkan belanja supplier tunai
-                    dan overhead tunai
-                    sampai maksimal sebesar dana tarik tunai, dalam 30 hari sejak penarikan. Sisa dana tetap menjadi
-                    saldo kas; tautan ini tidak membuat pengeluaran baru.
+                    Cocokkan ke transaksi tarik tunai yang sudah dicatat atau tandai mutasi secara manual sebagai
+                    perpindahan Bank → Kas, meskipun keterangannya tidak memuat kata “tarik tunai”. Lalu tautkan
+                    belanja supplier dan overhead tunai dalam 30 hari. Sisa dana tetap menjadi saldo kas; pemetaan
+                    penggunaan tidak membuat pengeluaran baru.
                   </p>
                 </div>
-                {withdrawalResult?.summary.rows_with_withdrawal_candidates === 0 ? (
-                  <p className="rounded-lg bg-white p-3 text-xs text-slate-600">
-                    Tidak ada transaksi tarik tunai tersimpan dengan nominal yang sama. Catat transaksi bank ke kas
-                    terlebih dahulu, lalu jalankan rekonsiliasi lagi.
-                  </p>
-                ) : (
-                  <div className="space-y-3">
+                <div className="space-y-3">
                     {withdrawalResult?.rows
-                      .filter((row) => row.candidates.length > 0)
                       .map((row) => {
                         const selectedWithdrawal = row.candidates.find(
                           (candidate) => candidate.id === withdrawalSelections[row.rowNumber]
@@ -818,6 +859,23 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                   ))}
                                 </select>
                               </label>
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                              {!row.candidates.length && (
+                                <p className="text-[10px] text-slate-500">
+                                  Belum ada transaksi tarik tunai tersimpan untuk mutasi ini.
+                                </p>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleCreateWithdrawalFromStatement(row)}
+                                disabled={creatingWithdrawalRows[row.rowNumber] || !row.date || !row.description}
+                                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {creatingWithdrawalRows[row.rowNumber]
+                                  ? 'Mencatat transfer tarik tunai Bank → Kas...'
+                                  : 'Tandai sebagai transfer tarik tunai (Bank → Kas)'}
+                              </button>
                             </div>
                             {row.has_more_candidates && (
                               <p className="mt-1 text-[10px] text-amber-700">
@@ -883,7 +941,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                             </label>
                                           );
                                         })}
-                                      </div>
+                                    </div>
                                     )}
                                     {overheadHasMore[row.rowNumber] && (
                                       <p className="mt-1 text-[10px] text-amber-700">
@@ -898,7 +956,6 @@ export default function PurchaseReconciliationModal({ onClose }) {
                         );
                       })}
                   </div>
-                )}
                 {withdrawalResult?.summary.rows_with_withdrawal_candidates > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-200 pt-3">
                     <div className="text-xs text-slate-700">
@@ -926,7 +983,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
               </section>
               <p className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-500">
                 <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-indigo-500" />
-                Hasil ini hanya laporan rekonsiliasi; tidak mengubah transaksi, saldo, atau status pembayaran.
+                Penandaan manual mencatat perpindahan internal Bank → Kas. Pemetaan belanja dan overhead hanya menautkan transaksi yang sudah ada; tidak membuat pengeluaran baru.
               </p>
             </section>
           )}
