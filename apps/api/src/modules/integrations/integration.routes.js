@@ -32,6 +32,7 @@ router.post('/coffee/recipes', authenticate, authorize(...recipeManagerRoles), c
 router.put('/coffee/recipes/:recipeId', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.updateRecipe);
 router.put('/coffee/ingredients/:productId/stock', authenticate, authorize(...inventoryRoles), coffeeInventoryController.adjustIngredientStock);
 router.put('/coffee/product-mappings', authenticate, authorize(...productMappingRoles), coffeeInventoryController.mapStoreProduct);
+router.post('/coffee/ingredients/sync-store-product', authenticate, authorize(...productMappingRoles), coffeeInventoryController.syncStoreProduct);
 
 router.post('/receipts/:id/sync', authenticate, authorize(ROLES.ADMIN, ROLES.RECEIVER, ROLES.LEADER, ROLES.PURCHASING), async (req, res) => {
   try {

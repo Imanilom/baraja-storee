@@ -95,6 +95,10 @@ async function mapStoreProductToCoffeeIngredient(body) {
   return requestCoffee('product-mappings', { method: 'PUT', body });
 }
 
+async function syncStoreProductToCoffeeIngredient(body) {
+  return requestCoffee('ingredients/sync-store-product', { method: 'POST', body });
+}
+
 module.exports = {
   getCoffeeInventory,
   getCoffeeRecipes,
@@ -104,5 +108,6 @@ module.exports = {
   deleteCoffeeIngredient,
   updateCoffeeRecipe,
   adjustCoffeeIngredientStock,
-  mapStoreProductToCoffeeIngredient
+  mapStoreProductToCoffeeIngredient,
+  syncStoreProductToCoffeeIngredient
 };

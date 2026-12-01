@@ -1,4 +1,6 @@
+const mongoose = require('mongoose');
 const coffeeInventoryService = require('./coffee-inventory.service');
+const Product = require('../products/product.model');
 
 const respond = (operation, successStatus = 200) => async (req, res) => {
   try {
@@ -40,5 +42,33 @@ module.exports = {
   ),
   mapStoreProduct: respond(
     (req) => coffeeInventoryService.mapStoreProductToCoffeeIngredient(req.body || {})
-  )
+  ),
+  syncStoreProduct: async (req, res) => {
+    try {
+      const storeProductId = String(req.body?.store_product_id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(storeProductId)) {
+        return res.status(400).json({ success: false, message: 'ID produk Store tidak valid.' });
+      }
+      const product = await Product.findById(storeProductId)
+        .populate('unit_id', 'name')
+        .lean();
+      if (!product) {
+        return res.status(404).json({ success: false, message: 'Produk Store tidak ditemukan.' });
+      }
+      const data = await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
+        store_product_id: product._id.toString(),
+        sku: product.sku,
+        name: product.name,
+        category: req.body?.category,
+        unit: product.unit_id?.name,
+        source_unit: product.unit_id?.name
+      });
+      return res.status(data.created ? 201 : 200).json({ success: true, data });
+    } catch (error) {
+      return res.status(error.statusCode || 500).json({
+        success: false,
+        message: error.message || 'Sinkronisasi produk ke Baraja Amphitheater gagal.'
+      });
+    }
+  }
 };

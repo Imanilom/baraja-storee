@@ -129,6 +129,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  syncStoreProductToCoffeeIngredient: (data) =>
+    fetchApi('/integration/coffee/ingredients/sync-store-product', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   getCoffeeRecipes: () => fetchApi('/integration/coffee/recipes'),
   createCoffeeRecipe: (data) =>
     fetchApi('/integration/coffee/recipes', {
