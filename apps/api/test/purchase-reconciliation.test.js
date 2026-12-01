@@ -392,6 +392,23 @@ const run = async () => {
     });
     assert.strictEqual(overheadPreview.rows[0].status, 'matched');
     assert.strictEqual(overheadPreview.rows[0].purchase.key, `overhead-transfer:${transferOverhead._id}`);
+    const manuallyCheckedOverhead = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 42,
+        date: '2026-04-15',
+        description: 'TR TO REMITT OCTOMOBILE',
+        amount: 450000
+      }],
+      manualSelections: {
+        42: [`overhead-transfer:${transferOverhead._id}`]
+      }
+    });
+    assert.strictEqual(manuallyCheckedOverhead.rows[0].status, 'manual_matched');
+    assert.strictEqual(
+      manuallyCheckedOverhead.rows[0].purchases[0].key,
+      `overhead-transfer:${transferOverhead._id}`
+    );
     const savedOverhead = await savePurchaseReconciliations({
       rows: [{
         rowNumber: 40,

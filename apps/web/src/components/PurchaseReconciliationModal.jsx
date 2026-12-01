@@ -573,15 +573,20 @@ export default function PurchaseReconciliationModal({ onClose }) {
                     <tbody className="divide-y divide-slate-100">
                       {result.rows.map((row, index) => {
                         const selectedKeys = manualSelections[row.rowNumber] ??
-                          row.purchases?.map((purchase) => purchase.key) ?? [];
+                          row.purchases?.map((purchase) => purchase.key) ??
+                          (row.purchase ? [row.purchase.key] : []);
                         const selectedManualCandidates = row.manual_candidates?.filter(
                           (option) => selectedKeys.includes(option.key)
                         ) || [];
                         const displayedManualCandidates = row.purchases || selectedManualCandidates;
                         const candidate = row.purchase || displayedManualCandidates[0] || row.candidates?.[0];
-                        const canManuallySelect = row.status !== 'matched' &&
-                          row.status !== 'already_reconciled' &&
-                          row.manual_candidates?.length > 0;
+                        const isMatchedOverheadTransfer = Boolean(
+                          row.purchase?.key?.startsWith('overhead-transfer:') ||
+                          row.purchase?.key?.startsWith('overhead-payment-transfer:')
+                        );
+                        const canManuallySelect = row.status !== 'already_reconciled' &&
+                          row.manual_candidates?.length > 0 &&
+                          (row.status !== 'matched' || isMatchedOverheadTransfer);
                         const manualPurchaseTotal = row.manual_purchase_total ??
                           selectedManualCandidates.reduce((total, option) => total + option.amount, 0);
                         const manualAmountDifference = row.manual_amount_difference ??
@@ -745,7 +750,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               {canManuallySelect && (
                                 <fieldset className="mt-3 rounded-lg border border-slate-200 p-2">
                                   <legend className="px-1 text-[10px] font-bold text-slate-700">
-                                    Pilih satu atau beberapa transaksi terkait
+                                    Periksa atau pilih overhead transfer dan transaksi terkait
                                   </legend>
                                   <div className="max-h-40 space-y-1 overflow-y-auto">
                                     {row.manual_candidates.map((option) => (
@@ -758,7 +763,8 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                             setManualSelections((current) => {
                                               const next = { ...current };
                                               const currentKeys = next[row.rowNumber] ??
-                                                row.purchases?.map((purchase) => purchase.key) ?? [];
+                                                row.purchases?.map((purchase) => purchase.key) ??
+                                                (row.purchase ? [row.purchase.key] : []);
                                               next[row.rowNumber] = event.target.checked
                                                 ? [...new Set([...currentKeys, option.key])]
                                                 : currentKeys.filter((key) => key !== option.key);
