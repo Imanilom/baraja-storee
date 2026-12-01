@@ -69,10 +69,12 @@ export default function RecipesPage() {
   const startEditing = (recipe) => {
     setEditingRecipe(recipe);
     setMenuItemId(String(objectId(recipe.menuItemId)));
-    setIngredients((recipe.baseIngredients || []).map((ingredient) => ({
+    const baseIngredients = recipe.baseIngredients || [];
+    const hasDefaultIngredient = baseIngredients.some((ingredient) => ingredient.isDefault);
+    setIngredients(baseIngredients.map((ingredient, index) => ({
       productId: String(objectId(ingredient.productId)),
       quantity: String(ingredient.quantity),
-      isDefault: Boolean(ingredient.isDefault)
+      isDefault: hasDefaultIngredient ? Boolean(ingredient.isDefault) : index === 0
     })));
     setToppingOptions((recipe.toppingOptions || []).map((option) => ({
       toppingName: option.toppingName || '',
