@@ -23,7 +23,7 @@ const normalizePhrase = (value) => String(value || '')
 
 const isCashWithdrawalDescription = (description) => {
   const phrase = normalizePhrase(description);
-  return /\b(?:tarik\s+(?:tunai|cash)|penarikan\s+(?:tunai|cash)|cash\s+withdrawal|atm\s+withdrawal)\b/
+  return /\b(?:tarik\s+(?:tunai|cash)|penarikan\s+(?:tunai|cash)|cash\s+withdrawal|atm\s+withdrawal|cardless\s+withdrawal)\b/
     .test(phrase);
 };
 

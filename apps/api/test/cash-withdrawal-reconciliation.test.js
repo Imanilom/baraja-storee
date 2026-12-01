@@ -104,6 +104,16 @@ const run = async () => {
     });
     assert.strictEqual(preview.summary.rows_with_withdrawal_candidates, 1);
     assert.strictEqual(preview.rows[0].candidates[0].id, String(withdrawal._id));
+    const cardlessWithdrawalPreview = await reconcileCashWithdrawals({
+      rows: [{
+        ...statementRow,
+        rowNumber: 9,
+        description: 'ATM CARDLESS WITHDRAWAL ATM/CDM 0000000709279094200 7094 ZZQ4 OCTO Mobile VIDYA IKAWATI tarik tunai'
+      }],
+      debitMode: 'positive'
+    });
+    assert.strictEqual(cardlessWithdrawalPreview.rows.length, 1);
+    assert.strictEqual(cardlessWithdrawalPreview.rows[0].candidates[0].id, String(withdrawal._id));
 
     const remittanceRow = {
       rowNumber: 11,
@@ -124,7 +134,7 @@ const run = async () => {
     assert.strictEqual(ordinaryTransferPreview.rows.length, 0);
     await assert.rejects(
       createCashWithdrawalFromStatement({ row: ordinaryTransferRow, user: { _id: userId } }),
-      /menyebut tarik tunai atau tarik cash/
+      /menyebut tarik tunai, cash withdrawal, atau cardless withdrawal/
     );
     const manuallyClassified = await createCashWithdrawalFromStatement({
       row: remittanceRow,

@@ -167,7 +167,7 @@ const createCashWithdrawalFromStatement = async ({ row, user } = {}) => {
   const [statementRow] = statementRows([row], 'positive');
   if (!statementRow || !parseStatementDate(statementRow.date) ||
       !isCashWithdrawalDescription(statementRow.description)) {
-    throw makeError('Pilih mutasi debit yang keterangannya menyebut tarik tunai atau tarik cash.');
+    throw makeError('Pilih mutasi debit yang keterangannya menyebut tarik tunai, cash withdrawal, atau cardless withdrawal.');
   }
   const fingerprint = createFingerprint(statementRow);
   const existingReconciliation = await CashWithdrawalReconciliation.findOne({ fingerprint })

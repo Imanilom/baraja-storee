@@ -421,6 +421,18 @@ const run = async () => {
     assert.strictEqual(cashWithdrawalPreview.rows[0].status, 'cash_withdrawal');
     assert.strictEqual(cashWithdrawalPreview.rows[0].purchase, undefined);
     assert.strictEqual(cashWithdrawalPreview.rows[0].manual_candidates, undefined);
+    const cardlessWithdrawalPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 44,
+        date: '2026-04-15',
+        description: 'ATM CARDLESS WITHDRAWAL ATM/CDM 0000000709279094200 7094 ZZQ4 OCTO Mobile VIDYA IKAWATI tarik tunai',
+        amount: 200000
+      }]
+    });
+    assert.strictEqual(cardlessWithdrawalPreview.rows[0].status, 'cash_withdrawal');
+    assert.strictEqual(cardlessWithdrawalPreview.rows[0].purchase, undefined);
+    assert.strictEqual(cardlessWithdrawalPreview.rows[0].manual_candidates, undefined);
     const savedOverhead = await savePurchaseReconciliations({
       rows: [{
         rowNumber: 40,
