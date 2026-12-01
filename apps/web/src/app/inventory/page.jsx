@@ -229,71 +229,11 @@ export default function InventoryPage() {
               <h2 className="text-sm font-bold text-slate-800">Stok Bahan Baku Aktual</h2>
               <p className="mt-0.5 text-[10px] text-slate-500">
                 Saldo on-hand dari Amphitheater, termasuk penerimaan yang sudah disetujui dan diposting.
-                Diterima baik dikurangi waste saat penerimaan.
+                Diterima baik dikurangi waste saat penerimaan. Stok fisik dapat disesuaikan melalui opname per gudang.
               </p>
             </div>
-            <span className="text-[10px] text-slate-500">
-              {coffeeInventory?.updated_at ? `Diperbarui ${timestamp(coffeeInventory.updated_at)}` : 'Sumber: Amphitheater'}
-            </span>
-          </div>
-          {coffeeInventoryError ? (
-            <p role="alert" className="p-4 text-sm text-rose-700">{coffeeInventoryError}</p>
-          ) : coffeeInventoryLoading ? (
-            <p className="p-4 text-sm text-slate-500">Memuat stok bahan baku aktual...</p>
-          ) : coffeeInventory?.ingredients.length ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-xs">
-                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Bahan Baku</th>
-                    <th className="px-4 py-3">SKU</th>
-                    <th className="px-4 py-3">Stok Aktual</th>
-                    <th className="px-4 py-3">Minimum</th>
-                    <th className="px-4 py-3">Saldo per Gudang</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {coffeeInventory.ingredients.map((ingredient) => (
-                    <tr key={ingredient.product_id}>
-                      <td className="px-4 py-3 font-semibold text-slate-800">{ingredient.name}</td>
-                      <td className="px-4 py-3 text-slate-600">{ingredient.sku || '-'}</td>
-                      <td className="px-4 py-3 font-bold text-emerald-700">
-                        {quantity(ingredient.current_stock, ingredient.unit)}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {quantity(ingredient.minimum_stock, ingredient.unit)}
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {ingredient.warehouses?.length
-                          ? ingredient.warehouses.map((warehouse) => (
-                            <div key={warehouse.warehouse_id}>
-                              {warehouse.warehouse_name}: {quantity(warehouse.current_stock, ingredient.unit)}
-                            </div>
-                          ))
-                          : 'Belum ada saldo gudang'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="p-4 text-sm text-slate-500">Belum ada data bahan baku dari Amphitheater.</p>
-          )}
-        </section>
-
-        <section className="overflow-hidden rounded-xl border border-indigo-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 px-4 py-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <ClipboardCheck className="h-4 w-4 text-indigo-600" /> Stock Opname Baraja Store
-              </h2>
-              <p className="mt-1 text-[10px] text-slate-500">
-                Masukkan jumlah fisik per gudang. Perubahan dicatat sebagai adjustment di Amphitheater dan stok menu dihitung ulang.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <label htmlFor="opname-warehouse" className="text-xs font-semibold text-slate-600">Gudang</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="opname-warehouse" className="text-xs font-semibold text-slate-600">Gudang opname</label>
               <select
                 id="opname-warehouse"
                 value={warehouseId}
@@ -320,37 +260,42 @@ export default function InventoryPage() {
                 <ClipboardCheck className="h-3.5 w-3.5" />
                 {opnameSaving ? 'Menyimpan...' : 'Simpan Opname'}
               </button>
+              <span className="text-[10px] text-slate-500">
+                {coffeeInventory?.updated_at ? `Diperbarui ${timestamp(coffeeInventory.updated_at)}` : 'Sumber: Amphitheater'}
+              </span>
             </div>
           </div>
           {opnameError && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">{opnameError}</p>}
           {opnameMessage && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-xs text-emerald-700">{opnameMessage}</p>}
           {coffeeInventoryError ? (
-            <p className="p-4 text-sm text-rose-700">Opname tidak tersedia: {coffeeInventoryError}</p>
+            <p role="alert" className="p-4 text-sm text-rose-700">{coffeeInventoryError}</p>
           ) : coffeeInventoryLoading ? (
-            <p className="p-4 text-sm text-slate-500">Memuat daftar stok untuk opname...</p>
-          ) : selectedWarehouse ? (
+            <p className="p-4 text-sm text-slate-500">Memuat stok bahan baku aktual...</p>
+          ) : coffeeInventory?.ingredients.length ? (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[700px] text-left text-xs">
+              <table className="w-full min-w-[760px] text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
                   <tr>
-                    <th className="px-4 py-3">Bahan</th>
-                    <th className="px-4 py-3">Saldo Sistem</th>
-                    <th className="px-4 py-3">Stok Fisik</th>
-                    <th className="px-4 py-3">Selisih</th>
+                    <th className="px-4 py-3">Bahan Baku</th>
+                    <th className="px-4 py-3">SKU</th>
+                    <th className="px-4 py-3">Stok Aktual (total)</th>
+                    <th className="px-4 py-3">Opname {selectedWarehouse ? `(${selectedWarehouse.name})` : ''}</th>
+                    <th className="px-4 py-3">Minimum</th>
+                    <th className="px-4 py-3">Saldo per Gudang</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {(coffeeInventory?.ingredients || []).map((ingredient) => {
+                  {coffeeInventory.ingredients.map((ingredient) => {
                     const stock = ingredient.warehouses?.find((item) => item.warehouse_id === warehouseId);
-                    const current = Number(stock?.current_stock) || 0;
                     const input = actualCounts[ingredient.product_id] ?? '';
-                    const difference = input === '' ? null : Number(input) - current;
+                    const difference = input === '' ? null : Number(input) - (Number(stock?.current_stock) || 0);
                     return (
                       <tr key={ingredient.product_id}>
-                        <td className="px-4 py-3 font-semibold text-slate-800">
-                          {ingredient.name}<div className="text-[10px] font-normal text-slate-500">{ingredient.sku || '-'}</div>
+                        <td className="px-4 py-3 font-semibold text-slate-800">{ingredient.name}</td>
+                        <td className="px-4 py-3 text-slate-600">{ingredient.sku || '-'}</td>
+                        <td className="px-4 py-3 font-bold text-emerald-700">
+                          {quantity(ingredient.current_stock, ingredient.unit)}
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{quantity(current, ingredient.unit)}</td>
                         <td className="px-4 py-2">
                           <input
                             type="number"
@@ -362,13 +307,25 @@ export default function InventoryPage() {
                               ...previous,
                               [ingredient.product_id]: event.target.value
                             }))}
-                            disabled={!canManageStock || opnameSaving}
+                            disabled={!canManageStock || opnameSaving || !selectedWarehouse}
                             className="w-36 rounded-lg border border-slate-200 px-2 py-1.5"
                           />
                           <span className="ml-2 text-[10px] text-slate-500">{ingredient.unit}</span>
+                          <div className={`mt-1 text-[10px] font-semibold ${difference === null || difference === 0 ? 'text-slate-500' : difference < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                            Selisih: {difference === null ? '-' : quantity(difference, ingredient.unit)}
+                          </div>
                         </td>
-                        <td className={`px-4 py-3 font-semibold ${difference === null || difference === 0 ? 'text-slate-500' : difference < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-                          {difference === null ? '-' : quantity(difference, ingredient.unit)}
+                        <td className="px-4 py-3 text-slate-600">
+                          {quantity(ingredient.minimum_stock, ingredient.unit)}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {ingredient.warehouses?.length
+                            ? ingredient.warehouses.map((warehouse) => (
+                              <div key={warehouse.warehouse_id}>
+                                {warehouse.warehouse_name}: {quantity(warehouse.current_stock, ingredient.unit)}
+                              </div>
+                            ))
+                            : 'Belum ada saldo gudang'}
                         </td>
                       </tr>
                     );
@@ -377,7 +334,7 @@ export default function InventoryPage() {
               </table>
             </div>
           ) : (
-            <p className="p-4 text-sm text-slate-500">Tidak ada gudang aktif dari Amphitheater.</p>
+            <p className="p-4 text-sm text-slate-500">Belum ada data bahan baku dari Amphitheater.</p>
           )}
         </section>
 

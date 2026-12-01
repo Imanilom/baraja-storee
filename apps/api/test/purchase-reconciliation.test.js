@@ -97,12 +97,21 @@ const run = async () => {
         { rowNumber: 7, date: '2026-04-01', description: 'PT BIJI KOPI', amount: 'tidak-valid' },
         { rowNumber: 8, date: '2026-04-01', description: 'SETORAN', amount: -20000 },
         { rowNumber: 9, date: '2026-04-01', description: 'SETORAN', amount: 20000, direction: 'CR' },
-        { rowNumber: 10, date: '2026-04-01', description: 'PT BIJI KOPI', amount: 1000, direction: 'X' }
+        { rowNumber: 10, date: '2026-04-01', description: 'PT BIJI KOPI', amount: 1000, direction: 'X' },
+        { rowNumber: 11, date: '2026-04-01', description: 'Mutasi tanpa nominal', amount: '' }
       ]
     });
 
     assert.strictEqual(result.summary.debit_rows, 7);
-    assert.strictEqual(result.summary.excluded_rows, 2);
+    assert.strictEqual(result.summary.excluded_rows, 3);
+    assert.deepStrictEqual(
+      result.excluded_rows_details.map((row) => [row.rowNumber, row.reason, row.amount]),
+      [
+        [8, 'Nominal berlawanan dengan mode debit yang dipilih.', -20000],
+        [9, 'Mutasi bertanda kredit/masuk.', 20000],
+        [11, 'Nominal mutasi kosong.', null]
+      ]
+    );
     assert.strictEqual(result.summary.matched_rows, 3);
     assert.strictEqual(result.summary.unmatched_rows, 4);
     assert.strictEqual(result.summary.mismatch_percentage, 57.14);

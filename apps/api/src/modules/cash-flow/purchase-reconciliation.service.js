@@ -584,30 +584,48 @@ const reconcilePurchaseMutations = async ({
 
   const statementRows = [];
   let excludedRows = 0;
+  const excludedRowsDetails = [];
   rows.forEach((input, index) => {
     const source = input && typeof input === 'object' ? input : {};
     const amountValue = source.amount;
-    if (amountValue === null || amountValue === undefined || String(amountValue).trim() === '') {
+    const rowNumber = Number.isInteger(Number(source.rowNumber)) ? Number(source.rowNumber) : index + 2;
+    const date = source.date instanceof Date ? source.date.toISOString() : String(source.date || '');
+    const description = String(source.description || '').slice(0, 500);
+    const reference = String(source.reference || '').slice(0, 200);
+    const direction = String(source.direction || '').trim();
+    const amount = parseAmount(amountValue);
+    const excludeRow = (reason) => {
       excludedRows++;
+      excludedRowsDetails.push({
+        rowNumber,
+        date,
+        description,
+        reference,
+        direction,
+        amount,
+        reason
+      });
+    };
+
+    if (amountValue === null || amountValue === undefined || String(amountValue).trim() === '') {
+      excludeRow('Nominal mutasi kosong.');
       return;
     }
 
-    const amount = parseAmount(amountValue);
-    const direction = String(source.direction || '').trim();
     if (direction && isCreditDirection(direction)) {
-      excludedRows++;
+      excludeRow('Mutasi bertanda kredit/masuk.');
       return;
     }
     const invalidDirection = Boolean(direction) && !isDebitDirection(direction);
     if (!direction && amount !== null && (debitMode === 'positive' ? amount <= 0 : amount >= 0)) {
-      excludedRows++;
+      excludeRow('Nominal berlawanan dengan mode debit yang dipilih.');
       return;
     }
     statementRows.push({
-      rowNumber: Number.isInteger(Number(source.rowNumber)) ? Number(source.rowNumber) : index + 2,
-      date: source.date instanceof Date ? source.date.toISOString() : String(source.date || ''),
-      description: String(source.description || '').slice(0, 500),
-      reference: String(source.reference || '').slice(0, 200),
+      rowNumber,
+      date,
+      description,
+      reference,
       status: invalidDirection
         ? 'invalid_direction'
         : amount === null
@@ -894,6 +912,7 @@ const reconcilePurchaseMutations = async ({
       mismatch_denominator: 'baris debit rekening koran selain tarik tunai',
       counts
     },
+    excluded_rows_details: excludedRowsDetails,
     rows: statementRows.map((row) => {
       const result = { ...row };
       result.beneficiary_suggestion = getBeneficiarySuggestion(row.description);

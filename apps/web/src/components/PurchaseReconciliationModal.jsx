@@ -510,9 +510,46 @@ export default function PurchaseReconciliationModal({ onClose }) {
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Debit dianalisis</p>
                   <p className="mt-1 text-2xl font-black text-slate-800">{result.summary.debit_rows}</p>
-                  <p className="text-[10px] text-slate-500">
-                    {result.summary.excluded_rows} kredit/kosong dilewati · {result.summary.cash_withdrawal_rows || 0} tarik tunai
-                  </p>
+                  <details className="mt-1 text-[10px] text-slate-600">
+                    <summary className="cursor-pointer">
+                      {result.summary.excluded_rows} kredit/kosong dilewati
+                    </summary>
+                    <div className="mt-2 max-h-40 space-y-2 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                      {(result.excluded_rows_details || []).length ? (
+                        result.excluded_rows_details.map((row) => (
+                          <div key={row.rowNumber} className="border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                            <p className="font-bold text-slate-700">Baris {row.rowNumber} · {row.date || '-'}</p>
+                            <p className="mt-0.5 break-words">{row.description || '(tanpa keterangan)'}</p>
+                            {row.reference && <p className="mt-0.5">Ref: {row.reference}</p>}
+                            <p>{row.amount === null ? 'Nominal: -' : `Nominal: ${formatRupiah(row.amount)}`}
+                              {row.direction ? ` · ${row.direction}` : ''}</p>
+                            <p className="text-amber-700">{row.reason}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <p>Rincian baris yang dilewati tidak tersedia.</p>
+                      )}
+                    </div>
+                  </details>
+                  <details className="mt-1 text-[10px] text-slate-600">
+                    <summary className="cursor-pointer">
+                      {result.summary.cash_withdrawal_rows || 0} tarik tunai terdeteksi
+                    </summary>
+                    <div className="mt-2 max-h-40 space-y-2 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
+                      {result.rows.filter((row) => row.status === 'cash_withdrawal').length ? (
+                        result.rows.filter((row) => row.status === 'cash_withdrawal').map((row) => (
+                          <div key={row.rowNumber} className="border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                            <p className="font-bold text-slate-700">Baris {row.rowNumber} · {row.date || '-'}</p>
+                            <p className="mt-0.5 break-words">{row.description || '(tanpa keterangan)'}</p>
+                            {row.reference && <p className="mt-0.5">Ref: {row.reference}</p>}
+                            <p>Nominal: {row.amount === null ? '-' : formatRupiah(row.amount)}</p>
+                          </div>
+                        ))
+                      ) : (
+                        <p>Tidak ada mutasi tarik tunai terdeteksi.</p>
+                      )}
+                    </div>
+                  </details>
                 </div>
               </div>
 
