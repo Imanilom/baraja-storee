@@ -58,7 +58,7 @@ class BarajaStoreOAuth2Client {
     const basicAuth = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString('base64');
     const params = new URLSearchParams({
       grant_type: 'client_credentials',
-      scope: 'store:revenue:read store:sales-income:read'
+      scope: 'store:revenue:read store:sales-income:read store:product-sales:read'
     });
     const response = await fetch(
       `${this.remoteBaseUrl.replace(/\/+$/, '')}/api/store/oauth/token`,
@@ -121,6 +121,14 @@ class BarajaStoreOAuth2Client {
 
   async fetchSalesIncome(startDate, endDate) {
     return this.requestReport('sales-income', startDate, endDate);
+  }
+
+  async fetchProductSales(startDate, endDate) {
+    const report = await this.requestReport('product-sales', startDate, endDate);
+    if (!Array.isArray(report.products)) {
+      throw new Error('Baraja Coffee tidak mengembalikan rincian penjualan produk yang valid.');
+    }
+    return report;
   }
 
   async fetchExternalSalesData(period, startDate, endDate) {

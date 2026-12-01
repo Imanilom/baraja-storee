@@ -34,6 +34,14 @@ const PurchaseReconciliationSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'DebtPayment'
     }],
+    overhead_ids: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Overhead'
+    }],
+    overhead_payment_ids: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'OverheadPayment'
+    }],
     supplier_ids: [{
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Supplier'

@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const Purchase = require('../purchases/purchase.model');
 const PurchaseItem = require('../purchases/purchase-item.model');
 const DebtPayment = require('../purchases/debt-payment.model');
+const Overhead = require('../overheads/overhead.model');
+const OverheadPayment = require('../overheads/overhead-payment.model');
 const SupplierBankAlias = require('./supplier-bank-alias.model');
 const PurchaseReconciliation = require('./purchase-reconciliation.model');
 
@@ -128,6 +130,9 @@ const makeCandidate = ({
   invoiceReference: purchase.invoice_ref || '',
   supplierName: purchase.supplier_id?.name || '',
   purchaseTotal: Math.round(Number(purchase.total_actual) || 0),
+  marketlistId: String(purchase.marketlist_id?._id || purchase.marketlist_id || ''),
+  marketlistNumber: purchase.marketlist_id?.marketlist_number || '',
+  marketlistDate: purchase.marketlist_id?.date || null,
   items,
   reference: reference || '',
   purchaseDate: purchase.purchased_at || null
@@ -142,7 +147,9 @@ const scoreCandidate = (row, candidate) => {
   const candidateReferences = [
     candidate.reference,
     candidate.purchaseNumber,
-    candidate.invoiceReference
+    candidate.invoiceReference,
+    candidate.title,
+    candidate.vendorRecipient
   ].filter(Boolean);
   const referenceMatch = candidateReferences.some((reference) => containsPhrase(narrative, reference));
   if (!supplierMatch && !supplierAliasMatch && !referenceMatch) return null;
@@ -169,7 +176,9 @@ const indexCandidates = (candidates) => {
       ...(candidate.supplierAliases || []),
       candidate.reference,
       candidate.purchaseNumber,
-      candidate.invoiceReference
+      candidate.invoiceReference,
+      candidate.title,
+      candidate.vendorRecipient
     ];
     const phrases = new Set(identifiers.map(normalizePhrase).filter((phrase) => phrase.length >= 4));
     phrases.forEach((phrase) => {
@@ -256,9 +265,14 @@ const findUniqueExactCombination = (candidates, targetAmount) => {
 const candidateSummary = (candidate, signals, amountDifference = 0, includeItems = true) => ({
   key: candidate.key,
   type: candidate.kind,
+  title: candidate.title || '',
+  category: candidate.category || '',
   purchase_id: candidate.purchaseId,
   supplier_id: candidate.supplierId,
   purchase_number: candidate.purchaseNumber,
+  marketlist_id: candidate.marketlistId || '',
+  marketlist_number: candidate.marketlistNumber || '',
+  marketlist_date: candidate.marketlistDate || null,
   supplier_name: candidate.supplierName,
   reference: candidate.reference || candidate.invoiceReference,
   date: candidate.date,
@@ -333,10 +347,11 @@ const getManualCandidateOptions = (row, candidateIndex, manualIndex) => {
 };
 
 const buildCandidates = async () => {
-  const [purchases, debtPayments, aliases] = await Promise.all([
+  const [purchases, debtPayments, aliases, transferOverheads, transferOverheadPayments] = await Promise.all([
     Purchase.find()
       .populate('supplier_id', 'name')
-      .select('_id purchase_number invoice_ref payment_method payment_source amount_paid total_actual purchased_at supplier_id')
+      .populate('marketlist_id', 'marketlist_number date')
+      .select('_id purchase_number invoice_ref payment_method payment_source amount_paid total_actual purchased_at supplier_id marketlist_id')
       .lean(),
     DebtPayment.find()
       .populate({
@@ -347,6 +362,13 @@ const buildCandidates = async () => {
       .lean(),
     SupplierBankAlias.find()
       .select('normalized_alias supplier_id')
+      .lean(),
+    Overhead.find({ payment_method: 'transfer' })
+      .select('_id title category amount expense_date vendor_recipient invoice_ref')
+      .lean(),
+    OverheadPayment.find({ payment_method: 'transfer' })
+      .populate('overhead_id', 'title category')
+      .select('_id overhead_id amount paid_at reference_number')
       .lean()
   ]);
   const aliasesBySupplier = new Map();
@@ -405,6 +427,7 @@ const buildCandidates = async () => {
           reference: purchase.invoice_ref,
           items: itemsByPurchase.get(String(purchase._id)) || []
         });
+
         manualCandidates.push(candidate);
         if (paymentSource === 'bank') candidates.push(candidate);
       }
@@ -422,6 +445,50 @@ const buildCandidates = async () => {
     });
     manualCandidates.push(candidate);
     if (paymentSource === 'bank') candidates.push(candidate);
+  });
+
+  transferOverheads.forEach((overhead) => {
+    const candidate = {
+      key: `overhead-transfer:${overhead._id}`,
+      kind: 'Overhead transfer',
+      amount: Math.round(Number(overhead.amount) || 0),
+      date: overhead.expense_date,
+      reference: overhead.invoice_ref || '',
+      title: overhead.title || '',
+      vendorRecipient: overhead.vendor_recipient || '',
+      category: overhead.category || '',
+      supplierId: '',
+      supplierName: '',
+      supplierAliases: [],
+      purchaseNumber: '',
+      invoiceReference: '',
+      purchaseTotal: Math.round(Number(overhead.amount) || 0),
+      items: []
+    };
+    candidates.push(candidate);
+    manualCandidates.push(candidate);
+  });
+
+  transferOverheadPayments.forEach((payment) => {
+    if (!payment.overhead_id) return;
+    const candidate = {
+      key: `overhead-payment-transfer:${payment._id}`,
+      kind: 'Pembayaran overhead transfer',
+      amount: Math.round(Number(payment.amount) || 0),
+      date: payment.paid_at,
+      reference: payment.reference_number || '',
+      title: payment.overhead_id.title || '',
+      category: payment.overhead_id.category || '',
+      supplierId: '',
+      supplierName: '',
+      supplierAliases: [],
+      purchaseNumber: '',
+      invoiceReference: '',
+      purchaseTotal: Math.round(Number(payment.amount) || 0),
+      items: []
+    };
+    candidates.push(candidate);
+    manualCandidates.push(candidate);
   });
 
   debtPayments.forEach((payment) => {

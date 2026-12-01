@@ -91,6 +91,10 @@ async function adjustCoffeeIngredientStock(productId, body) {
   });
 }
 
+async function mapStoreProductToCoffeeIngredient(body) {
+  return requestCoffee('product-mappings', { method: 'PUT', body });
+}
+
 module.exports = {
   getCoffeeInventory,
   getCoffeeRecipes,
@@ -99,5 +103,6 @@ module.exports = {
   updateCoffeeIngredient,
   deleteCoffeeIngredient,
   updateCoffeeRecipe,
-  adjustCoffeeIngredientStock
+  adjustCoffeeIngredientStock,
+  mapStoreProductToCoffeeIngredient
 };

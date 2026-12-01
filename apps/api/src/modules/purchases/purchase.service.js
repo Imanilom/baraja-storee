@@ -150,6 +150,10 @@ class PurchaseService {
       if (item.marketlist_item_id && !mlItem) {
         throw new Error('Item Marketlist tidak ditemukan pada Marketlist yang dipilih.');
       }
+      if (mlItem && item.product_id &&
+          mlItem.product_id._id.toString() !== item.product_id.toString()) {
+        throw new Error('Produk transaksi harus sama dengan produk pada item Marketlist.');
+      }
       if (!mlItem && !item.product_id) {
         throw new Error('Pilih barang dari master item untuk transaksi tanpa alokasi Marketlist.');
       }
@@ -780,6 +784,7 @@ class PurchaseService {
     }
 
     let targetMarketlist = null;
+    const marketlistItemByPurchaseItemId = new Map();
 
     if (allocationChanged) {
       const allocationStatuses = [
@@ -804,6 +809,36 @@ class PurchaseService {
           [MARKETLIST_STATUS.COMPLETED, MARKETLIST_STATUS.CANCELLED].includes(previousMarketlist.status)
         ) {
           throw new Error('Alokasi transaksi pada Marketlist yang sudah selesai atau dibatalkan tidak dapat diubah.');
+        }
+        if (!targetMarketlistId) {
+          throw new Error('Marketlist pembelian tidak dapat dilepas karena diperlukan untuk penerimaan dan stok.');
+        }
+      }
+
+      if (targetMarketlist) {
+        const [purchaseItems, targetItems] = await Promise.all([
+          PurchaseItem.find({ purchase_id: purchase._id }),
+          MarketlistItem.find({
+            marketlist_id: targetMarketlistId,
+            item_status: { $ne: 'rejected' }
+          }).select('_id product_id')
+        ]);
+        const itemsByProduct = new Map();
+        for (const item of targetItems) {
+          const productId = item.product_id?.toString();
+          if (!productId) continue;
+          const candidates = itemsByProduct.get(productId) || [];
+          candidates.push(item);
+          itemsByProduct.set(productId, candidates);
+        }
+        for (const item of purchaseItems) {
+          const matches = item.product_id
+            ? itemsByProduct.get(item.product_id.toString()) || []
+            : [];
+          marketlistItemByPurchaseItemId.set(
+            item._id.toString(),
+            matches.length === 1 ? matches[0]._id : null
+          );
         }
       }
     }
@@ -908,28 +943,10 @@ class PurchaseService {
 
     if (allocationChanged) {
       const purchaseItems = await PurchaseItem.find({ purchase_id: purchase._id });
-      const targetItems = targetMarketlistId
-        ? await MarketlistItem.find({
-            marketlist_id: targetMarketlistId,
-            item_status: { $ne: 'rejected' }
-          }).select('_id product_id')
-        : [];
-      const itemsByProduct = new Map();
-      for (const item of targetItems) {
-        const productId = item.product_id?.toString();
-        if (!productId) continue;
-        const candidates = itemsByProduct.get(productId) || [];
-        candidates.push(item);
-        itemsByProduct.set(productId, candidates);
-      }
-
       await Promise.all(purchaseItems.map((item) => {
-        const matches = item.product_id
-          ? itemsByProduct.get(item.product_id.toString()) || []
-          : [];
         return PurchaseItem.updateOne(
           { _id: item._id },
-          { $set: { marketlist_item_id: matches.length === 1 ? matches[0]._id : null } }
+          { $set: { marketlist_item_id: marketlistItemByPurchaseItemId.get(item._id.toString()) } }
         );
       }));
 

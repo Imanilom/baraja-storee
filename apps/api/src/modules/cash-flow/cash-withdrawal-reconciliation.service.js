@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const CashTransaction = require('./cash-transaction.model');
+const Purchase = require('../purchases/purchase.model');
 const Overhead = require('../overheads/overhead.model');
 const OverheadPayment = require('../overheads/overhead-payment.model');
 const CashWithdrawalReconciliation = require('./cash-withdrawal-reconciliation.model');
@@ -35,10 +36,12 @@ const createFingerprint = (row) => {
 };
 
 const parseAllocationKey = (key) => {
-  const match = String(key).match(/^(overhead|overhead-payment):([a-f\d]{24})$/i);
+  const match = String(key).match(/^(purchase|overhead|overhead-payment):([a-f\d]{24})$/i);
   if (!match || !mongoose.Types.ObjectId.isValid(match[2])) return null;
   return {
-    sourceType: match[1] === 'overhead-payment' ? 'overhead_payment' : 'overhead',
+    sourceType: match[1] === 'overhead-payment'
+      ? 'overhead_payment'
+      : match[1],
     id: new mongoose.Types.ObjectId(match[2])
   };
 };
@@ -175,7 +178,17 @@ const getCashOverheadOptions = async (withdrawalId) => {
   const existing = await CashWithdrawalReconciliation.findOne({
     cash_transaction_id: withdrawal._id
   }).lean();
-  const [overheads, overheadPayments] = await Promise.all([
+  const [purchases, overheads, overheadPayments] = await Promise.all([
+    Purchase.find({
+      payment_method: 'cash',
+      payment_source: 'cash',
+      purchased_at: { $gte: start, $lte: end }
+    })
+      .populate('supplier_id', 'name')
+      .select('_id purchase_number supplier_id total_actual purchased_at')
+      .sort({ purchased_at: 1, _id: 1 })
+      .limit(MAX_EXPENSE_OPTIONS + 1)
+      .lean(),
     Overhead.find({
       payment_method: 'cash',
       expense_date: { $gte: start, $lte: end }
@@ -196,6 +209,15 @@ const getCashOverheadOptions = async (withdrawalId) => {
   ]);
 
   const options = [
+    ...purchases.map((purchase) => ({
+      key: `purchase:${purchase._id}`,
+      source_type: 'purchase',
+      title: `Belanja ${purchase.supplier_id?.name || purchase.purchase_number || 'supplier'}`,
+      category: 'Belanja supplier',
+      reference: purchase.purchase_number || '',
+      date: purchase.purchased_at,
+      amount: Number(purchase.total_actual) || 0
+    })),
     ...overheads.map((overhead) => ({
       key: `overhead:${overhead._id}`,
       source_type: 'overhead',
@@ -216,9 +238,7 @@ const getCashOverheadOptions = async (withdrawalId) => {
   ].sort((first, second) => (
     new Date(first.date).getTime() - new Date(second.date).getTime()
   ));
-  const candidateIds = options.map((option) => (
-    new mongoose.Types.ObjectId(option.key.split(':')[1])
-  ));
+  const candidateIds = options.map((option) => new mongoose.Types.ObjectId(option.key.split(':')[1]));
   const otherAllocations = candidateIds.length
     ? await CashWithdrawalReconciliation.find({
       cash_transaction_id: { $ne: withdrawal._id },
@@ -232,9 +252,10 @@ const getCashOverheadOptions = async (withdrawalId) => {
       `${allocation.source_type}:${allocation.source_id}`
     )))
   );
-  const previouslySelected = new Set((existing?.allocations || []).map((allocation) => (
-    `${allocation.source_type === 'overhead_payment' ? 'overhead-payment' : 'overhead'}:${allocation.source_id}`
-  )));
+  const allocationKey = (allocation) => (
+    `${allocation.source_type === 'overhead_payment' ? 'overhead-payment' : allocation.source_type}:${allocation.source_id}`
+  );
+  const previouslySelected = new Set((existing?.allocations || []).map(allocationKey));
   const matchingOptions = options
     .filter((option) => !assignedElsewhere.has(option.key) || previouslySelected.has(option.key));
   const availableOptions = matchingOptions.slice(0, MAX_EXPENSE_OPTIONS);
@@ -253,7 +274,8 @@ const getCashOverheadOptions = async (withdrawalId) => {
     selected_keys: selectedKeys,
     allocated_amount: allocatedAmount,
     remaining_amount: Number(withdrawal.amount) - allocatedAmount,
-    has_more: overheads.length > MAX_EXPENSE_OPTIONS ||
+    has_more: purchases.length > MAX_EXPENSE_OPTIONS ||
+      overheads.length > MAX_EXPENSE_OPTIONS ||
       overheadPayments.length > MAX_EXPENSE_OPTIONS ||
       matchingOptions.length > MAX_EXPENSE_OPTIONS
   };
@@ -317,13 +339,22 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
   ]));
   const overheadIds = new Set();
   const paymentIds = new Set();
+  const purchaseIds = new Set();
   preparedRows.forEach((row) => {
     row.allocations.forEach((allocation) => {
-      if (allocation.sourceType === 'overhead') overheadIds.add(String(allocation.id));
+      if (allocation.sourceType === 'purchase') purchaseIds.add(String(allocation.id));
+      else if (allocation.sourceType === 'overhead') overheadIds.add(String(allocation.id));
       else paymentIds.add(String(allocation.id));
     });
   });
-  const [overheads, payments] = await Promise.all([
+  const [purchases, overheads, payments] = await Promise.all([
+    Purchase.find({
+      _id: { $in: [...purchaseIds] },
+      payment_method: 'cash',
+      payment_source: 'cash'
+    })
+      .select('_id total_actual purchased_at')
+      .lean(),
     Overhead.find({ _id: { $in: [...overheadIds] }, payment_method: 'cash' })
       .select('_id amount expense_date')
       .lean(),
@@ -332,6 +363,10 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
       .lean()
   ]);
   const sources = new Map([
+    ...purchases.map((purchase) => [`purchase:${purchase._id}`, {
+      amount: Number(purchase.total_actual) || 0,
+      date: purchase.purchased_at
+    }]),
     ...overheads.map((overhead) => [`overhead:${overhead._id}`, {
       amount: Number(overhead.amount) || 0,
       date: overhead.expense_date
@@ -342,11 +377,12 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
     }])
   ]);
   const foundSourceKeys = new Set([
+    ...purchases.map((purchase) => `purchase:${purchase._id}`),
     ...overheads.map((overhead) => `overhead:${overhead._id}`),
     ...payments.map((payment) => `overhead-payment:${payment._id}`)
   ]);
   if (preparedRows.some((row) => row.allocationKeys.some((key) => !foundSourceKeys.has(key)))) {
-    throw makeError('Salah satu overhead yang dipilih tidak tersedia atau bukan pembayaran tunai.');
+    throw makeError('Salah satu transaksi yang dipilih tidak tersedia atau bukan pembayaran tunai.');
   }
 
   const conflictingWithdrawals = await CashWithdrawalReconciliation.find({
@@ -383,7 +419,7 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
   const allocatedElsewhere = new Set();
   otherRecords.forEach((record) => {
     record.allocations.forEach((allocation) => {
-      const key = `${allocation.source_type === 'overhead_payment' ? 'overhead-payment' : 'overhead'}:${allocation.source_id}`;
+      const key = `${allocation.source_type === 'overhead_payment' ? 'overhead-payment' : allocation.source_type}:${allocation.source_id}`;
       const owner = allocationOwner.get(key);
       if (owner && owner !== String(record.cash_transaction_id)) allocatedElsewhere.add(key);
     });
@@ -402,13 +438,13 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
     const { start, end } = getAllocationWindow(withdrawal.date);
     let allocatedAmount = 0;
     const allocations = row.allocations.map((allocation) => {
-      const key = `${allocation.sourceType === 'overhead_payment' ? 'overhead-payment' : 'overhead'}:${allocation.id}`;
+      const key = `${allocation.sourceType === 'overhead_payment' ? 'overhead-payment' : allocation.sourceType}:${allocation.id}`;
       if (allocatedElsewhere.has(key)) {
-        throw makeError('Salah satu overhead sudah dialokasikan ke transaksi tarik tunai lain.', 409);
+        throw makeError('Salah satu transaksi sudah dialokasikan ke transaksi tarik tunai lain.', 409);
       }
       const source = sources.get(key);
       if (!source || new Date(source.date) < start || new Date(source.date) > end) {
-        throw makeError(`Overhead hanya dapat dipilih dalam ${ALLOCATION_WINDOW_DAYS} hari sejak tanggal tarik tunai.`);
+        throw makeError(`Transaksi hanya dapat dipilih dalam ${ALLOCATION_WINDOW_DAYS} hari sejak tanggal tarik tunai.`);
       }
       allocatedAmount += source.amount;
       return {
@@ -418,7 +454,7 @@ const saveCashWithdrawalReconciliations = async ({ rows, user } = {}) => {
       };
     });
     if (allocatedAmount > Number(withdrawal.amount)) {
-      throw makeError('Total overhead yang dipilih melebihi dana tarik tunai.');
+      throw makeError('Total penggunaan dana yang dipilih melebihi dana tarik tunai.');
     }
 
     recordsToSave.push({

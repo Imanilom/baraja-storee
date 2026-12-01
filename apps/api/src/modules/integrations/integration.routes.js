@@ -21,6 +21,7 @@ const inventoryRoles = [
   ROLES.ACCOUNTING
 ];
 const recipeManagerRoles = [ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.LEADER];
+const productMappingRoles = [ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.PURCHASING, ROLES.LEADER];
 
 router.get('/coffee/inventory', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getInventory);
 router.get('/coffee/recipes', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getRecipes);
@@ -30,6 +31,7 @@ router.delete('/coffee/ingredients/:productId', authenticate, authorize(...inven
 router.post('/coffee/recipes', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.createRecipe);
 router.put('/coffee/recipes/:recipeId', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.updateRecipe);
 router.put('/coffee/ingredients/:productId/stock', authenticate, authorize(...inventoryRoles), coffeeInventoryController.adjustIngredientStock);
+router.put('/coffee/product-mappings', authenticate, authorize(...productMappingRoles), coffeeInventoryController.mapStoreProduct);
 
 router.post('/receipts/:id/sync', authenticate, authorize(ROLES.ADMIN, ROLES.RECEIVER, ROLES.LEADER, ROLES.PURCHASING), async (req, res) => {
   try {

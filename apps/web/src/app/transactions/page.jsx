@@ -1385,7 +1385,7 @@ export default function TransactionsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-xs font-bold text-slate-700">
                       <ClipboardList className="w-3.5 h-3.5 inline mr-1 text-amber-600" />
-                      {entryMode === 'manual' ? 'Alokasikan ke Marketlist (Opsional)' : 'Pilih Marketlist (Disetujui / Delivered)'}
+                      {entryMode === 'manual' ? 'Marketlist untuk penerimaan stok (opsional)' : 'Pilih Marketlist (Disetujui / Delivered)'}
                     </label>
                     {/* Quick filter tabs */}
                     <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[10px]">
@@ -1470,7 +1470,7 @@ export default function TransactionsPage() {
                     required={entryMode === 'marketlist'}
                     className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-medium text-slate-800"
                   >
-                    <option value="">{entryMode === 'manual' ? '-- Tidak dialokasikan ke Marketlist --' : '-- Pilih Marketlist untuk Transaksi Belanja --'}</option>
+                    <option value="">{entryMode === 'manual' ? '-- Tanpa Marketlist (tidak masuk stok) --' : '-- Pilih Marketlist untuk Transaksi Belanja --'}</option>
                     {filteredMLs.map((ml) => {
                       const meta = getMlStatusMeta(ml.status);
                       const reqDateStr = new Date(ml.required_date || ml.date).toLocaleDateString('id-ID');
@@ -1493,6 +1493,16 @@ export default function TransactionsPage() {
                       );
                     })}
                   </select>
+                  {entryMode === 'manual' && !selectedMlId && (
+                    <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                      Transaksi tanpa Marketlist hanya tercatat sebagai pembelian; tidak dapat dibuatkan penerimaan dan tidak menambah stok Amphitheater.
+                    </p>
+                  )}
+                  {entryMode === 'manual' && selectedMlId && formItems.some((item) => item.selected && !item.marketlist_item_id) && (
+                    <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                      Barang tanpa pasangan item Marketlist tetap tercatat untuk invoice, tetapi tidak dapat dibuatkan penerimaan dan tidak menambah stok.
+                    </p>
+                  )}
 
                   {/* Status Banner when an ML is selected */}
                   {selectedMlDetail && entryMode === 'marketlist' && (
@@ -2489,7 +2499,7 @@ export default function TransactionsPage() {
                   <div className="text-[11px]">
                     <p className="font-bold">Alokasi Marketlist & Pembayaran</p>
                     <p className="opacity-90 mt-0.5">
-                      Pilih Marketlist untuk mengalokasikan transaksi ini belakangan. Barang yang cocok akan ditautkan otomatis; barang tanpa pasangan tetap masuk invoice sebagai item manual. Metode Tempo tetap mengatur pencatatan hutang dan tanggal jatuh tempo.
+                      Hanya barang yang cocok dengan item Marketlist yang dapat dibuatkan penerimaan dan menambah stok. Barang manual tetap masuk invoice, tetapi tidak masuk stok. Marketlist yang sudah terhubung tidak dapat dilepas.
                     </p>
                   </div>
                 </div>
@@ -2587,7 +2597,7 @@ export default function TransactionsPage() {
                     onChange={(e) => setEditForm({ ...editForm, marketlist_id: e.target.value })}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-semibold text-slate-800"
                   >
-                    <option value="">Tanpa Marketlist</option>
+                    {!editForm.marketlist_id && <option value="">Tanpa Marketlist (tidak masuk stok)</option>}
                     {editMarketlistsForItems
                       .filter((ml) =>
                         ['approved', 'partial_rejection', 'in_progress', 'partially_received', 'received'].includes(ml.status) ||
@@ -2603,7 +2613,7 @@ export default function TransactionsPage() {
                       ))}
                   </select>
                   <p className="mt-1 text-[10px] text-slate-500">
-                    Secara default hanya Marketlist dengan bahan yang cocok ditampilkan. Marketlist lain dapat dipilih untuk mengalokasikan bahan sebagai item manual.
+                    Barang dengan pasangan item Marketlist dapat dibuatkan penerimaan dan ditambahkan ke stok. Barang tanpa pasangan tetap tercatat sebagai item manual invoice, tetapi tidak menambah stok.
                   </p>
                 </div>
 

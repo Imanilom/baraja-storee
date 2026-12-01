@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   Landmark,
   ClipboardCheck,
+  BookOpen,
   Clock3,
   FileBarChart
 } from 'lucide-react';
@@ -71,6 +72,12 @@ const navigation = [
     href: '/inventory',
     icon: ClipboardCheck,
     roles: ['admin', 'management', 'purchasing', 'accounting', 'leader', 'receiver', 'staff']
+  },
+  {
+    name: 'Resep Produk',
+    href: '/recipes',
+    icon: BookOpen,
+    roles: ['admin', 'management', 'leader']
   },
   {
     name: 'Surat Jalan / Receiving',

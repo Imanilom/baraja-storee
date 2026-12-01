@@ -33,9 +33,12 @@ module.exports = {
     (req) => coffeeInventoryService.updateCoffeeRecipe(req.params.recipeId, req.body || {})
   ),
   adjustIngredientStock: respond(
-    (req) => coffeeInventoryService.adjustCoffeeIngredientStock(
-      req.params.productId,
-      req.body || {}
-    )
+    (req) => coffeeInventoryService.adjustCoffeeIngredientStock(req.params.productId, {
+      ...(req.body || {}),
+      handledBy: req.user?.email || req.user?.name || req.user?._id?.toString() || 'Baraja Store user'
+    })
+  ),
+  mapStoreProduct: respond(
+    (req) => coffeeInventoryService.mapStoreProductToCoffeeIngredient(req.body || {})
   )
 };

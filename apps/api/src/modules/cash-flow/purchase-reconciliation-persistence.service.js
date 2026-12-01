@@ -1,6 +1,8 @@
 const mongoose = require('mongoose');
 const Purchase = require('../purchases/purchase.model');
 const DebtPayment = require('../purchases/debt-payment.model');
+const Overhead = require('../overheads/overhead.model');
+const OverheadPayment = require('../overheads/overhead-payment.model');
 const PurchaseReconciliation = require('./purchase-reconciliation.model');
 const SupplierBankAlias = require('./supplier-bank-alias.model');
 const {
@@ -14,7 +16,7 @@ const MAX_SAVED_ROWS = 2000;
 const MAX_SELECTED_TRANSACTIONS = 50;
 
 const parseCandidateKey = (key) => {
-  const match = String(key).match(/^(purchase|purchase-total|purchase-dp-purchase|purchase-dp-payment|debt-payment):([a-f\d]{24})$/i);
+  const match = String(key).match(/^(purchase|purchase-total|purchase-dp-purchase|purchase-dp-payment|debt-payment|overhead-transfer|overhead-payment-transfer):([a-f\d]{24})$/i);
   if (!match || !mongoose.Types.ObjectId.isValid(match[2])) return null;
   return { type: match[1], id: new mongoose.Types.ObjectId(match[2]) };
 };
@@ -76,12 +78,18 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
 
   const purchaseIds = new Map();
   const debtPaymentIds = new Map();
+  const overheadIds = new Map();
+  const overheadPaymentIds = new Map();
   preparedRows.forEach((row) => {
     row.parsedCandidateKeys.forEach(({ type, id }) => {
       if (type === 'purchase' || type === 'purchase-total' || type === 'purchase-dp-purchase') {
         purchaseIds.set(String(id), id);
-      } else {
+      } else if (type === 'debt-payment' || type === 'purchase-dp-payment') {
         debtPaymentIds.set(String(id), id);
+      } else if (type === 'overhead-transfer') {
+        overheadIds.set(String(id), id);
+      } else {
+        overheadPaymentIds.set(String(id), id);
       }
     });
   });
@@ -93,8 +101,16 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
   const purchases = await Purchase.find({ _id: { $in: [...purchaseIds.values()] } })
     .select('_id supplier_id total_actual')
     .lean();
+  const overheads = await Overhead.find({ _id: { $in: [...overheadIds.values()] } })
+    .select('_id payment_method')
+    .lean();
+  const overheadPayments = await OverheadPayment.find({ _id: { $in: [...overheadPaymentIds.values()] } })
+    .select('_id payment_method')
+    .lean();
   const purchasesById = new Map(purchases.map((purchase) => [String(purchase._id), purchase]));
   const paymentsById = new Map(debtPayments.map((payment) => [String(payment._id), payment]));
+  const overheadsById = new Map(overheads.map((overhead) => [String(overhead._id), overhead]));
+  const overheadPaymentsById = new Map(overheadPayments.map((payment) => [String(payment._id), payment]));
 
   for (const [candidateKey, candidateRows] of claimedCandidateRows) {
     const hasSplitFlag = candidateRows.some((row) => row.splitTransferMatch);
@@ -121,6 +137,8 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
   for (const row of preparedRows) {
     const rowPurchaseIds = new Set();
     const rowPaymentIds = new Set();
+    const rowOverheadIds = new Set();
+    const rowOverheadPaymentIds = new Set();
     const rowSupplierIds = new Set();
     row.parsedCandidateKeys.forEach(({ type, id }) => {
       if (type === 'purchase' || type === 'purchase-total' || type === 'purchase-dp-purchase') {
@@ -132,7 +150,7 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
         }
         rowPurchaseIds.add(String(purchase._id));
         if (purchase.supplier_id) rowSupplierIds.add(String(purchase.supplier_id));
-      } else {
+      } else if (type === 'debt-payment' || type === 'purchase-dp-payment') {
         const payment = paymentsById.get(String(id));
         if (!payment || payment.payment_method !== 'transfer') {
           const error = new Error('Salah satu pembayaran hutang yang dipilih tidak tersedia atau bukan transfer bank.');
@@ -148,6 +166,22 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
         rowPaymentIds.add(String(payment._id));
         rowPurchaseIds.add(String(purchase._id));
         if (purchase.supplier_id) rowSupplierIds.add(String(purchase.supplier_id));
+      } else if (type === 'overhead-transfer') {
+        const overhead = overheadsById.get(String(id));
+        if (!overhead || overhead.payment_method !== 'transfer') {
+          const error = new Error('Salah satu overhead yang dipilih tidak tersedia atau bukan pembayaran transfer.');
+          error.statusCode = 400;
+          throw error;
+        }
+        rowOverheadIds.add(String(overhead._id));
+      } else {
+        const payment = overheadPaymentsById.get(String(id));
+        if (!payment || payment.payment_method !== 'transfer') {
+          const error = new Error('Salah satu pembayaran overhead yang dipilih tidak tersedia atau bukan transfer bank.');
+          error.statusCode = 400;
+          throw error;
+        }
+        rowOverheadPaymentIds.add(String(payment._id));
       }
     });
 
@@ -167,6 +201,8 @@ const savePurchaseReconciliations = async ({ rows, user } = {}) => {
           candidate_keys: row.candidateKeys,
           purchase_ids: [...rowPurchaseIds].map((id) => new mongoose.Types.ObjectId(id)),
           debt_payment_ids: [...rowPaymentIds].map((id) => new mongoose.Types.ObjectId(id)),
+          overhead_ids: [...rowOverheadIds].map((id) => new mongoose.Types.ObjectId(id)),
+          overhead_payment_ids: [...rowOverheadPaymentIds].map((id) => new mongoose.Types.ObjectId(id)),
           supplier_ids: supplierIds,
           beneficiary_name: row.beneficiaryName,
           normalized_beneficiary: row.normalizedBeneficiary,

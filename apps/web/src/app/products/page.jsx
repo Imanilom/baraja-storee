@@ -26,7 +26,10 @@ export default function ProductsPage() {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [units, setUnits] = useState([]);
+  const [coffeeIngredients, setCoffeeIngredients] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [coffeeInventoryLoading, setCoffeeInventoryLoading] = useState(true);
+  const [coffeeInventoryError, setCoffeeInventoryError] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [notification, setNotification] = useState(null);
@@ -40,6 +43,8 @@ export default function ProductsPage() {
   // Modal Tambah / Edit Produk
   const [showModal, setShowModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [coffeeProductId, setCoffeeProductId] = useState('');
+  const [coffeeConversionFactor, setCoffeeConversionFactor] = useState('1');
   const [formData, setFormData] = useState({
     name: '',
     item_type: 'groceries',
@@ -77,10 +82,36 @@ export default function ProductsPage() {
     }
   }, [search]);
 
+  const fetchCoffeeIngredients = useCallback(async () => {
+    setCoffeeInventoryLoading(true);
+    setCoffeeInventoryError('');
+    try {
+      const response = await api.getCoffeeInventory();
+      if (!Array.isArray(response?.data?.ingredients)) {
+        throw new Error('Baraja Amphitheater tidak mengembalikan daftar bahan yang valid.');
+      }
+      setCoffeeIngredients(response.data.ingredients);
+    } catch (err) {
+      setCoffeeInventoryError(err.message || 'Gagal memuat bahan Baraja Amphitheater.');
+    } finally {
+      setCoffeeInventoryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     setCurrentUser(getStoredUser());
     fetchProducts();
   }, [fetchProducts]);
+
+  useEffect(() => {
+    fetchCoffeeIngredients();
+  }, [fetchCoffeeIngredients]);
+
+  const coffeeIngredientByStoreProductId = useMemo(() => new Map(
+    coffeeIngredients
+      .filter((ingredient) => ingredient.store_product_id)
+      .map((ingredient) => [ingredient.store_product_id, ingredient])
+  ), [coffeeIngredients]);
 
   // Toggle status aktif / nonaktif
   const handleToggleStatus = async (product) => {
@@ -113,6 +144,8 @@ export default function ProductsPage() {
 
   const handleOpenCreateModal = () => {
     setEditingProduct(null);
+    setCoffeeProductId('');
+    setCoffeeConversionFactor('1');
     setFormData({
       name: '',
       item_type: 'groceries',
@@ -126,7 +159,14 @@ export default function ProductsPage() {
   };
 
   const handleOpenEditModal = (p) => {
+    if (coffeeInventoryLoading) {
+      showToast('Tunggu sampai daftar bahan Amphitheater selesai dimuat sebelum mengedit pemetaan.', 'error');
+      return;
+    }
     setEditingProduct(p);
+    const mappedIngredient = coffeeIngredientByStoreProductId.get(p._id);
+    setCoffeeProductId(mappedIngredient?.product_id || '');
+    setCoffeeConversionFactor(String(mappedIngredient?.store_unit_conversion_factor || 1));
     setFormData({
       name: p.name,
       item_type: p.item_type || 'groceries',
@@ -160,14 +200,40 @@ export default function ProductsPage() {
 
       if (editingProduct) {
         await api.updateProduct(editingProduct._id, payload);
+        if (coffeeInventoryError) {
+          showToast(
+            `Produk tersimpan, tetapi pemetaan tidak diubah: ${coffeeInventoryError}`,
+            'error'
+          );
+          fetchProducts();
+          return;
+        }
+        try {
+          await api.mapStoreProductToCoffeeIngredient({
+            store_product_id: editingProduct._id,
+              amphitheater_product_id: coffeeProductId || null,
+              source_unit: units.find((unit) => unit._id === formData.unit_id)?.name ||
+                editingProduct.unit_id?.name || '',
+              conversion_factor: Number(coffeeConversionFactor)
+          });
+        } catch (mappingError) {
+          showToast(
+            `Produk tersimpan, tetapi pemetaan bahan gagal: ${mappingError.message || 'coba lagi.'}`,
+            'error'
+          );
+          fetchProducts();
+          fetchCoffeeIngredients();
+          return;
+        }
         showToast(`Produk "${formData.name}" berhasil diperbarui`);
       } else {
         await api.createProduct(payload);
-        showToast(`Produk "${formData.name}" berhasil ditambahkan ke database`);
+        showToast(`Produk "${formData.name}" berhasil ditambahkan. Edit produk untuk menghubungkan bahan Amphitheater.`);
       }
 
       setShowModal(false);
       fetchProducts();
+      fetchCoffeeIngredients();
     } catch (err) {
       showToast(err.message || 'Gagal menyimpan produk', 'error');
     } finally {
@@ -252,6 +318,12 @@ export default function ProductsPage() {
             </button>
           </div>
         </div>
+
+        {coffeeInventoryError && (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            Tidak dapat memuat bahan Amphitheater untuk pemetaan: {coffeeInventoryError}
+          </div>
+        )}
 
         {/* Metric Badges */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -341,10 +413,11 @@ export default function ProductsPage() {
             <>
               {/* Desktop Table View */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[750px]">
+                <table className="w-full text-left text-xs min-w-[850px]">
                   <thead className="bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider border-b border-slate-200">
                     <tr>
                       <th className="px-6 py-3.5">Nama Produk</th>
+                      <th className="px-6 py-3.5">Pemetaan Amphitheater</th>
                       <th className="px-6 py-3.5">Tipe & Kategori</th>
                       <th className="px-6 py-3.5">Satuan</th>
                       <th className="px-6 py-3.5">Harga Beli Terakhir</th>
@@ -357,6 +430,7 @@ export default function ProductsPage() {
                     {filteredProducts.map((p) => {
                       const isActive = p.is_active !== false;
                       const price = Number(p.last_purchase_price) || 0;
+                      const coffeeIngredient = coffeeIngredientByStoreProductId.get(p._id);
 
                       return (
                         <tr
@@ -368,6 +442,20 @@ export default function ProductsPage() {
                           <td className="px-6 py-3.5 font-bold text-slate-900">
                             <div>{p.name}</div>
                             {p.sku && <span className="text-[10px] font-mono text-slate-400">{p.sku}</span>}
+                          </td>
+                          <td className="px-6 py-3.5">
+                            {coffeeInventoryLoading ? (
+                              <span className="text-slate-400">Memuat pemetaan...</span>
+                            ) : coffeeIngredient ? (
+                              <span className="font-semibold text-emerald-700">
+                                {coffeeIngredient.name}
+                                <span className="block font-normal text-[10px] text-slate-400">
+                                  {coffeeIngredient.sku} · {coffeeIngredient.unit}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="text-amber-700">Belum dipetakan</span>
+                            )}
                           </td>
                           <td className="px-6 py-3.5">
                             <div className="flex items-center gap-1.5">
@@ -442,6 +530,7 @@ export default function ProductsPage() {
                 {filteredProducts.map((p) => {
                   const isActive = p.is_active !== false;
                   const price = Number(p.last_purchase_price) || 0;
+                  const coffeeIngredient = coffeeIngredientByStoreProductId.get(p._id);
 
                   return (
                     <div key={p._id} className={`p-4 space-y-2.5 ${!isActive ? 'bg-slate-50/60' : ''}`}>
@@ -454,6 +543,9 @@ export default function ProductsPage() {
                             </span>
                             <span>• {p.unit_id?.abbreviation || 'pcs'}</span>
                           </div>
+                          <p className="mt-1 text-[10px] text-slate-500">
+                            Bahan Amphitheater: {coffeeIngredient?.name || 'Belum dipetakan'}
+                          </p>
                         </div>
 
                         {isActive ? (
@@ -614,7 +706,10 @@ export default function ProductsPage() {
                 </label>
                 <select
                   value={formData.unit_id}
-                  onChange={(e) => setFormData({ ...formData, unit_id: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, unit_id: e.target.value });
+                    if (editingProduct && coffeeProductId) setCoffeeConversionFactor('1');
+                  }}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
                 >
                   <option value="">Pilih Satuan (Opsional)</option>
@@ -624,6 +719,71 @@ export default function ProductsPage() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="rounded-lg border border-sky-200 bg-sky-50 p-3">
+                <label htmlFor="amphitheater-product" className="block font-bold text-slate-700 mb-1">
+                  Pasangan bahan baku Amphitheater
+                </label>
+                {editingProduct ? (
+                  <>
+                    <select
+                      id="amphitheater-product"
+                      value={coffeeProductId}
+                      onChange={(event) => {
+                        setCoffeeProductId(event.target.value);
+                        setCoffeeConversionFactor('1');
+                      }}
+                      disabled={coffeeInventoryLoading || Boolean(coffeeInventoryError) || actionLoading}
+                      className="w-full p-2.5 bg-white border border-slate-200 rounded-lg text-xs disabled:opacity-50"
+                    >
+                      <option value="">Tidak dipetakan</option>
+                      {coffeeIngredients
+                        .filter((ingredient) =>
+                          !ingredient.store_product_id || ingredient.store_product_id === editingProduct._id
+                        )
+                        .map((ingredient) => (
+                          <option key={ingredient.product_id} value={ingredient.product_id}>
+                            {ingredient.name} · {ingredient.sku} · {ingredient.unit}
+                          </option>
+                        ))}
+                    </select>
+                    <p className="mt-1.5 text-[10px] text-slate-600">
+                      Pilih bahan yang sama di Amphitheater. Pemetaan ini dipakai untuk penerimaan stok dan HPP.
+                    </p>
+                    {coffeeProductId && (
+                      <div className="mt-2">
+                        <label htmlFor="amphitheater-conversion" className="block font-semibold text-slate-700 mb-1">
+                          Konversi satuan pembelian ke satuan stok Amphitheater
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <span className="whitespace-nowrap">1 {units.find((unit) => unit._id === formData.unit_id)?.name || 'unit Store'} =</span>
+                          <input
+                            id="amphitheater-conversion"
+                            type="number"
+                            min="0.000001"
+                            step="any"
+                            required
+                            value={coffeeConversionFactor}
+                            onChange={(event) => setCoffeeConversionFactor(event.target.value)}
+                            disabled={actionLoading}
+                            className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-2"
+                          />
+                          <span>
+                            {coffeeIngredients.find((ingredient) => ingredient.product_id === coffeeProductId)?.unit || 'unit Amphitheater'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-slate-500">
+                          Contoh: 1 kg yang dibeli = 1.000 gram stok, isi 1000.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-[10px] text-slate-600">
+                    Simpan produk dahulu, lalu edit untuk menghubungkannya ke bahan Amphitheater.
+                  </p>
+                )}
               </div>
 
               <div>

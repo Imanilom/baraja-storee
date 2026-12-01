@@ -1,7 +1,7 @@
-const Invoice = require('../invoices/invoice.model');
-const Marketlist = require('../marketlists/marketlist.model');
 const Overhead = require('../overheads/overhead.model');
 const oauth2ClientService = require('./oauth2-client.service');
+const coffeeInventoryService = require('../integrations/coffee-inventory.service');
+const { calculateProductHpp } = require('./product-hpp.service');
 
 const getPeriodRange = (period, startDate, endDate) => {
   const start = startDate ? new Date(startDate) : new Date();
@@ -48,39 +48,28 @@ class ProfitLossService {
     const dateFilter = { $gte: range.start, $lte: range.end };
 
     // 1. Fetch sales & revenue from external API via OAuth 2
-    const salesReport = await oauth2ClientService.fetchExternalSalesData(
-      period,
-      range.start.toISOString(),
-      range.end.toISOString()
-    );
+    const [salesReport, productSalesReport, recipesData] = await Promise.all([
+      oauth2ClientService.fetchExternalSalesData(
+        period,
+        range.start.toISOString(),
+        range.end.toISOString()
+      ),
+      oauth2ClientService.fetchProductSales(
+        range.start.toISOString(),
+        range.end.toISOString()
+      ),
+      coffeeInventoryService.getCoffeeRecipes()
+    ]);
     const totalRevenue = salesReport.total_sales;
-
-    // 2. Fetch HPP from purchasing invoices
-    const invoiceFilter = {
-      status: { $in: ['generated', 'verified', 'partially_paid', 'paid'] },
-      invoice_date: dateFilter
-    };
-
-    const invoices = await Invoice.find(invoiceFilter).populate('supplier_id', 'name code');
-    let totalPurchasingHPP = 0;
-    const hppBySupplier = {};
-
-    invoices.forEach((inv) => {
-      totalPurchasingHPP += inv.grand_total || 0;
-      const suppName = inv.supplier_id?.name || 'Lain-lain';
-      hppBySupplier[suppName] = (hppBySupplier[suppName] || 0) + inv.grand_total;
-    });
-
-    // If no invoices exist yet in fresh system, take approved marketlist estimated amounts
-    if (totalPurchasingHPP === 0) {
-      const approvedMarketlists = await Marketlist.find({
-        status: { $in: ['approved', 'partial_rejection', 'in_progress', 'partially_received', 'received', 'completed'] },
-        date: dateFilter
-      });
-      approvedMarketlists.forEach((ml) => {
-        totalPurchasingHPP += ml.totals?.estimated_amount || 0;
-      });
+    if (!Array.isArray(recipesData?.recipes) || !Array.isArray(recipesData?.products)) {
+      throw new Error('Baraja Amphitheater tidak mengembalikan data resep dan bahan yang valid.');
     }
+    const productHpp = await calculateProductHpp({
+      sales: productSalesReport.products,
+      recipesData,
+      start: range.start,
+      end: range.end
+    });
 
     // 3. Fetch Real Overhead Expenses from database
     const overheadFilter = { expense_date: dateFilter };
@@ -104,11 +93,16 @@ class ProfitLossService {
     }
 
     // 4. Profit Calculations
-    const grossProfit = totalRevenue - totalPurchasingHPP;
-    const grossMarginPercent = totalRevenue > 0 ? Number(((grossProfit / totalRevenue) * 100).toFixed(2)) : 0;
+    const totalCogs = productHpp.complete ? productHpp.total_cogs : null;
+    const grossProfit = totalCogs === null ? null : totalRevenue - totalCogs;
+    const grossMarginPercent = totalRevenue > 0 && grossProfit !== null
+      ? Number(((grossProfit / totalRevenue) * 100).toFixed(2))
+      : null;
 
-    const netProfit = grossProfit - opExpenses;
-    const netMarginPercent = totalRevenue > 0 ? Number(((netProfit / totalRevenue) * 100).toFixed(2)) : 0;
+    const netProfit = grossProfit === null ? null : grossProfit - opExpenses;
+    const netMarginPercent = totalRevenue > 0 && netProfit !== null
+      ? Number(((netProfit / totalRevenue) * 100).toFixed(2))
+      : null;
 
     return {
       period,
@@ -119,7 +113,10 @@ class ProfitLossService {
       },
       summary: {
         total_revenue: totalRevenue,
-        total_cogs: totalPurchasingHPP, // HPP (Harga Pokok Penjualan)
+        total_cogs: totalCogs,
+        cogs_complete: productHpp.complete,
+        known_cogs: productHpp.known_cogs,
+        cogs_missing_products: productHpp.missing_products,
         gross_profit: grossProfit,
         gross_margin_percentage: grossMarginPercent,
         operating_expenses: opExpenses,
@@ -132,10 +129,7 @@ class ProfitLossService {
       payment_breakdown: salesReport.payment_breakdown || [],
       total_payment_income: salesReport.total_payment_income || 0,
       daily_trends: salesReport.daily_trends || [],
-      cogs_breakdown: Object.entries(hppBySupplier).map(([supplier, amount]) => ({
-        supplier,
-        amount
-      })),
+      product_cogs_breakdown: productHpp.product_breakdown,
       overhead_breakdown: Object.entries(overheadByCategory).map(([category, amount]) => ({
         category,
         amount

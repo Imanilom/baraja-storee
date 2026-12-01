@@ -264,7 +264,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
         [rowNumber]: response.data.selected_keys
       }));
     } catch (requestError) {
-      setError(requestError.message || 'Daftar overhead tunai gagal dimuat.');
+      setError(requestError.message || 'Daftar penggunaan dana tunai gagal dimuat.');
     } finally {
       setLoadingOverheads((current) => ({ ...current, [rowNumber]: false }));
     }
@@ -315,7 +315,8 @@ export default function PurchaseReconciliationModal({ onClose }) {
               Rekonsiliasi Mutasi Bank
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Cocokkan debit dengan pembelian, tarik tunai, dan overhead tunai yang dibelanjakan selama beberapa hari.
+              Cocokkan debit transfer dengan pembelian atau overhead. Tarik tunai dapat dipetakan lagi ke belanja
+              supplier tunai dan overhead tunai.
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup">
@@ -477,13 +478,13 @@ export default function PurchaseReconciliationModal({ onClose }) {
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                 <div className="text-xs text-emerald-900">
-                  <p className="font-bold">Simpan hasil cocok dan pelajari nama penerima transfer</p>
+                  <p className="font-bold">Simpan hasil rekonsiliasi transfer</p>
                   <p className="mt-1">
                     {result.rows.filter((row) => row.status === 'matched' || row.status === 'manual_matched').length} baris cocok.
                     {result.summary.already_reconciled_rows > 0 &&
                       ` ${result.summary.already_reconciled_rows} baris sudah tersimpan sebelumnya.`}
                     {result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched')
-                      ? ' Konfirmasi penyimpanan akan mengingat hubungan nama penerima dengan supplier.'
+                      ? ' Kecocokan akan disimpan sebagai referensi rekonsiliasi.'
                       : ' Semua hasil cocok sudah tersimpan; tidak ada yang disimpan ulang.'}
                   </p>
                   {savedResult && (
@@ -559,13 +560,25 @@ export default function PurchaseReconciliationModal({ onClose }) {
                             <td className="px-3 py-3">
                               {candidate ? (
                                 <>
-                                  <p className="font-semibold text-slate-800">{candidate.supplier_name || 'Supplier'}</p>
-                                  <p className="text-[10px] text-slate-500">{candidate.purchase_number} · {candidate.type}</p>
-                                  {candidate.invoice_reference && (
+                                  <p className="font-semibold text-slate-800">
+                                    {candidate.title || candidate.supplier_name || 'Supplier'}
+                                  </p>
+                                  <p className="text-[10px] text-slate-500">
+                                    {candidate.purchase_number || candidate.category || ''} · {candidate.type}
+                                  </p>
+                                  {candidate.marketlist_number && (
+                                    <p className="text-[10px] font-semibold text-indigo-700">
+                                      Marketlist {candidate.marketlist_number}
+                                      {candidate.marketlist_date
+                                        ? ` · ${formatCandidateDate(candidate.marketlist_date)}`
+                                        : ''}
+                                    </p>
+                                  )}
+                                  {!candidate.title && candidate.invoice_reference && (
                                     <p className="text-[10px] text-slate-500">No. ref supplier: {candidate.invoice_reference}</p>
                                   )}
                                   <p className="mt-1 text-[10px] font-bold text-slate-700">{formatRupiah(candidate.amount)}</p>
-                                  <div className="mt-1 space-y-0.5 text-[10px] text-slate-600">
+                                  {!candidate.title && <div className="mt-1 space-y-0.5 text-[10px] text-slate-600">
                                     <p>Nama supplier: {candidate.checks?.supplier_name ? 'cocok' : 'tidak terdeteksi'}</p>
                                     {candidate.checks?.supplier_alias && (
                                       <p>Nama penerima transfer: cocok dengan alias tersimpan</p>
@@ -580,7 +593,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                           ? 'cocok (total gabungan)'
                                           : candidate.checks?.amount ? 'cocok' : 'berbeda'
                                     }</p>
-                                  </div>
+                                  </div>}
                                   {row.split_transfer_match && (
                                     <p className="mt-1 text-[10px] font-bold text-emerald-700">
                                       Total {row.split_transfer_count || 'beberapa'} transfer: {formatRupiah(row.split_transfer_total)}
@@ -613,7 +626,8 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                   )}
                                 </>
                               ) : <span className="text-slate-400">-</span>}
-                              {(row.status === 'matched' || row.status === 'manual_matched') && (
+                              {(row.status === 'matched' || row.status === 'manual_matched') &&
+                                (candidate?.supplier_name || candidate?.purchase_id) && (
                                 <label className="mt-2 block text-[10px] font-semibold text-slate-600">
                                   Nama penerima transfer (opsional)
                                   <input
@@ -645,11 +659,23 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                   <ul className="space-y-1">
                                     {row.purchases.slice(1).map((purchase) => (
                                       <li key={purchase.key} className="text-[10px] text-slate-600">
-                                        {purchase.purchase_number} · {purchase.supplier_name || 'Supplier'} · {formatRupiah(purchase.amount)}
-                                        {purchase.items?.length > 0 && (
-                                          <span className="block text-slate-500">
-                                            {purchase.items.map((item) => item.name).filter(Boolean).join(', ')}
+                                        {purchase.title || `${purchase.purchase_number} · ${purchase.supplier_name || 'Supplier'}`} · {formatRupiah(purchase.amount)}
+                                        {purchase.marketlist_number && (
+                                          <span className="block font-semibold text-indigo-700">
+                                            Marketlist {purchase.marketlist_number}
+                                            {purchase.marketlist_date
+                                              ? ` · ${formatCandidateDate(purchase.marketlist_date)}`
+                                              : ''}
                                           </span>
+                                        )}
+                                        {purchase.items?.length > 0 && (
+                                          <ul className="mt-1 space-y-0.5 text-slate-500">
+                                            {purchase.items.map((item, itemIndex) => (
+                                              <li key={`${purchase.key}-${item.name}-${itemIndex}`}>
+                                                {item.name || 'Item tanpa nama'} · {item.quantity} {item.unit} × {formatRupiah(item.unit_price)} = {formatRupiah(item.subtotal)}
+                                              </li>
+                                            ))}
+                                          </ul>
                                         )}
                                       </li>
                                     ))}
@@ -671,7 +697,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               {canManuallySelect && (
                                 <fieldset className="mt-3 rounded-lg border border-slate-200 p-2">
                                   <legend className="px-1 text-[10px] font-bold text-slate-700">
-                                    Pilih satu atau beberapa transaksi belanja
+                                    Pilih satu atau beberapa transaksi terkait
                                   </legend>
                                   <div className="max-h-40 space-y-1 overflow-y-auto">
                                     {row.manual_candidates.map((option) => (
@@ -695,11 +721,28 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                         />
                                         <span>
                                           <span className="block font-semibold">
-                                            {option.purchase_number || 'Tanpa nomor'} · {option.supplier_name || 'Supplier'}
+                                            {option.title || `${option.purchase_number || 'Tanpa nomor'} · ${option.supplier_name || 'Supplier'}`}
                                           </span>
                                           <span className="block text-slate-500">
                                             {formatCandidateDate(option.date)} · {formatRupiah(option.amount)} · {option.type}
                                           </span>
+                                          {option.marketlist_number && (
+                                            <span className="block font-semibold text-indigo-700">
+                                              Marketlist {option.marketlist_number}
+                                              {option.marketlist_date
+                                                ? ` · ${formatCandidateDate(option.marketlist_date)}`
+                                                : ''}
+                                            </span>
+                                          )}
+                                          {option.items?.length > 0 && (
+                                            <span className="mt-1 block space-y-0.5 text-slate-500">
+                                              {option.items.map((item, itemIndex) => (
+                                                <span key={`${option.key}-${item.name}-${itemIndex}`} className="block">
+                                                  {item.name || 'Item tanpa nama'} · {item.quantity} {item.unit} × {formatRupiah(item.unit_price)} = {formatRupiah(item.subtotal)}
+                                                </span>
+                                              ))}
+                                            </span>
+                                          )}
                                         </span>
                                       </label>
                                     ))}
@@ -722,9 +765,10 @@ export default function PurchaseReconciliationModal({ onClose }) {
               </div>
               <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Tarik tunai dan alokasi overhead beberapa hari</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Tarik tunai dan pemetaan penggunaan dana</h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Cocokkan mutasi bank ke transaksi tarik tunai yang sudah dicatat. Lalu tautkan overhead tunai
+                    Cocokkan mutasi bank ke transaksi tarik tunai yang sudah dicatat. Lalu tautkan belanja supplier tunai
+                    dan overhead tunai
                     sampai maksimal sebesar dana tarik tunai, dalam 30 hari sejak penarikan. Sisa dana tetap menjadi
                     saldo kas; tautan ini tidak membuat pengeluaran baru.
                   </p>
@@ -784,13 +828,13 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               <div className="mt-3 border-t border-slate-100 pt-3">
                                 {loadingOverheads[row.rowNumber] ? (
                                   <p className="flex items-center gap-2 text-xs text-slate-500">
-                                    <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat overhead tunai...
+                                    <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat penggunaan dana tunai...
                                   </p>
                                 ) : (
                                   <>
                                     <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs">
                                       <p className="font-semibold text-slate-700">
-                                        Pilih overhead tunai (tanggal penarikan sampai 30 hari sesudahnya)
+                                        Pilih belanja supplier atau overhead tunai (maksimal 30 hari setelah penarikan)
                                       </p>
                                       <p className="font-bold text-slate-800">
                                         Dialokasikan {formatRupiah(allocated)} · Sisa kas {formatRupiah(selectedWithdrawal.amount - allocated)}
@@ -798,7 +842,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                     </div>
                                     {options.length === 0 ? (
                                       <p className="rounded bg-slate-50 p-2 text-[10px] text-slate-500">
-                                        Belum ada overhead tunai yang tersedia dalam rentang tanggal ini.
+                                        Belum ada belanja tunai atau overhead tunai yang tersedia dalam rentang tanggal ini.
                                       </p>
                                     ) : (
                                       <div className="max-h-48 space-y-1 overflow-y-auto">
@@ -861,7 +905,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                       {withdrawalResult.summary.rows_with_withdrawal_candidates} baris mutasi memiliki kandidat tarik tunai.
                       {withdrawalSaveResult && (
                         <p role="status" className="mt-1 font-semibold text-emerald-800">
-                          Tersimpan {withdrawalSaveResult.saved_count} mutasi; {withdrawalSaveResult.allocation_count} overhead
+                          Tersimpan {withdrawalSaveResult.saved_count} mutasi; {withdrawalSaveResult.allocation_count} penggunaan dana
                           dialokasikan {formatRupiah(withdrawalSaveResult.allocated_amount)}; sisa dana {formatRupiah(withdrawalSaveResult.remaining_amount)}.
                         </p>
                       )}

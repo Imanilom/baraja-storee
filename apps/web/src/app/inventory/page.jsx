@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Navbar from '../../components/Navbar';
-import { api } from '../../lib/api';
+import { api, getStoredUser } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
-import { CalendarDays, PackageCheck, ReceiptText, ShoppingCart, Trash2, RefreshCw, Wallet } from 'lucide-react';
+import { CalendarDays, PackageCheck, ReceiptText, ShoppingCart, Trash2, RefreshCw, Wallet, ClipboardCheck } from 'lucide-react';
 
 const reconciliationParams = (date, period) => {
   const { startDate, endDate } = getDateRange(date, period);
@@ -34,6 +34,14 @@ export default function InventoryPage() {
   const [coffeeInventoryLoading, setCoffeeInventoryLoading] = useState(true);
   const [error, setError] = useState('');
   const [coffeeInventoryError, setCoffeeInventoryError] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [actualCounts, setActualCounts] = useState({});
+  const [opnameSaving, setOpnameSaving] = useState(false);
+  const [opnameError, setOpnameError] = useState('');
+  const [opnameMessage, setOpnameMessage] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+
+  useEffect(() => { setCurrentUser(getStoredUser()); }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -59,6 +67,10 @@ export default function InventoryPage() {
         setCoffeeInventoryError('Amphitheater tidak mengembalikan data stok bahan baku yang valid.');
       } else {
         setCoffeeInventory(inventory);
+        const availableWarehouses = inventory.warehouses || [];
+        if (!availableWarehouses.some((warehouse) => warehouse.warehouse_id === warehouseId)) {
+          setWarehouseId(availableWarehouses[0]?.warehouse_id || '');
+        }
       }
     } else {
       setCoffeeInventory(null);
@@ -68,6 +80,83 @@ export default function InventoryPage() {
   }, [date, period]);
 
   useEffect(() => { load(); }, [load]);
+
+  const canManageStock = [
+    'admin',
+    'management',
+    'purchasing',
+    'receiver',
+    'leader',
+    'accounting'
+  ].includes(currentUser?.role);
+
+  useEffect(() => {
+    if (!coffeeInventory || !warehouseId) {
+      setActualCounts({});
+      return;
+    }
+    setActualCounts(Object.fromEntries(coffeeInventory.ingredients.map((ingredient) => {
+      const stock = ingredient.warehouses?.find((item) => item.warehouse_id === warehouseId);
+      return [ingredient.product_id, String(Number(stock?.current_stock) || 0)];
+    })));
+  }, [coffeeInventory, warehouseId]);
+
+  const handleStockOpname = async () => {
+    setOpnameError('');
+    setOpnameMessage('');
+    const invalid = coffeeInventory.ingredients.filter((ingredient) => {
+      const value = actualCounts[ingredient.product_id];
+      return value !== '' && value !== undefined &&
+        (!Number.isFinite(Number(value)) || Number(value) < 0);
+    });
+    if (invalid.length) {
+      setOpnameError(`Jumlah stok tidak valid untuk ${invalid.map((item) => item.name).join(', ')}.`);
+      return;
+    }
+    const changes = coffeeInventory.ingredients
+      .filter((ingredient) => actualCounts[ingredient.product_id] !== '' &&
+        actualCounts[ingredient.product_id] !== undefined)
+      .map((ingredient) => {
+        const stock = ingredient.warehouses?.find((item) => item.warehouse_id === warehouseId);
+        return {
+          ingredient,
+          actualStock: Number(actualCounts[ingredient.product_id]),
+          currentStock: Number(stock?.current_stock) || 0
+        };
+      })
+      .filter((item) => item.actualStock !== item.currentStock);
+    if (!changes.length) {
+      setOpnameMessage('Tidak ada perubahan stok untuk disimpan.');
+      return;
+    }
+
+    setOpnameSaving(true);
+    let saved = 0;
+    try {
+      for (const item of changes) {
+        await api.adjustCoffeeIngredientStock(item.ingredient.product_id, {
+          warehouseId,
+          actualStock: item.actualStock,
+          handledBy: currentUser?.email || currentUser?.name || 'Baraja Store',
+          notes: 'Stock opname melalui Baraja Store'
+        });
+        saved += 1;
+      }
+      setOpnameMessage(`Stock opname tersimpan untuk ${saved} bahan dan tersinkron ke Amphitheater.`);
+      await load();
+    } catch (requestError) {
+      setOpnameError(
+        `${requestError.message || 'Stock opname gagal.'} ${saved ? `${saved} bahan sudah tersimpan; stok telah dimuat ulang.` : ''}`
+      );
+      await load();
+    } finally {
+      setOpnameSaving(false);
+    }
+  };
+
+  const selectedWarehouse = coffeeInventory?.warehouses?.find(
+    (warehouse) => warehouse.warehouse_id === warehouseId
+  );
 
   const summaryCards = [
     { title: 'Nilai PO / Pembelian', value: money(report.totals.po_amount), detail: 'Termasuk bagian dibayar dan hutang', icon: ShoppingCart, color: 'text-blue-700', style: 'border-blue-200' },
@@ -190,6 +279,105 @@ export default function InventoryPage() {
             </div>
           ) : (
             <p className="p-4 text-sm text-slate-500">Belum ada data bahan baku dari Amphitheater.</p>
+          )}
+        </section>
+
+        <section className="overflow-hidden rounded-xl border border-indigo-200 bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 px-4 py-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                <ClipboardCheck className="h-4 w-4 text-indigo-600" /> Stock Opname Baraja Store
+              </h2>
+              <p className="mt-1 text-[10px] text-slate-500">
+                Masukkan jumlah fisik per gudang. Perubahan dicatat sebagai adjustment di Amphitheater dan stok menu dihitung ulang.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <label htmlFor="opname-warehouse" className="text-xs font-semibold text-slate-600">Gudang</label>
+              <select
+                id="opname-warehouse"
+                value={warehouseId}
+                onChange={(event) => {
+                  setWarehouseId(event.target.value);
+                  setOpnameMessage('');
+                  setOpnameError('');
+                }}
+                disabled={!canManageStock || coffeeInventoryLoading || !coffeeInventory?.warehouses?.length || opnameSaving}
+                className="rounded-lg border border-slate-200 bg-white p-2 text-xs"
+              >
+                {(coffeeInventory?.warehouses || []).map((warehouse) => (
+                  <option key={warehouse.warehouse_id} value={warehouse.warehouse_id}>
+                    {warehouse.name} {warehouse.code ? `(${warehouse.code})` : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleStockOpname}
+                disabled={!canManageStock || opnameSaving || coffeeInventoryLoading || !selectedWarehouse}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" />
+                {opnameSaving ? 'Menyimpan...' : 'Simpan Opname'}
+              </button>
+            </div>
+          </div>
+          {opnameError && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">{opnameError}</p>}
+          {opnameMessage && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-xs text-emerald-700">{opnameMessage}</p>}
+          {coffeeInventoryError ? (
+            <p className="p-4 text-sm text-rose-700">Opname tidak tersedia: {coffeeInventoryError}</p>
+          ) : coffeeInventoryLoading ? (
+            <p className="p-4 text-sm text-slate-500">Memuat daftar stok untuk opname...</p>
+          ) : selectedWarehouse ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left text-xs">
+                <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">Bahan</th>
+                    <th className="px-4 py-3">Saldo Sistem</th>
+                    <th className="px-4 py-3">Stok Fisik</th>
+                    <th className="px-4 py-3">Selisih</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(coffeeInventory?.ingredients || []).map((ingredient) => {
+                    const stock = ingredient.warehouses?.find((item) => item.warehouse_id === warehouseId);
+                    const current = Number(stock?.current_stock) || 0;
+                    const input = actualCounts[ingredient.product_id] ?? '';
+                    const difference = input === '' ? null : Number(input) - current;
+                    return (
+                      <tr key={ingredient.product_id}>
+                        <td className="px-4 py-3 font-semibold text-slate-800">
+                          {ingredient.name}<div className="text-[10px] font-normal text-slate-500">{ingredient.sku || '-'}</div>
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">{quantity(current, ingredient.unit)}</td>
+                        <td className="px-4 py-2">
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            aria-label={`Stok fisik ${ingredient.name}`}
+                            value={input}
+                            onChange={(event) => setActualCounts((previous) => ({
+                              ...previous,
+                              [ingredient.product_id]: event.target.value
+                            }))}
+                            disabled={!canManageStock || opnameSaving}
+                            className="w-36 rounded-lg border border-slate-200 px-2 py-1.5"
+                          />
+                          <span className="ml-2 text-[10px] text-slate-500">{ingredient.unit}</span>
+                        </td>
+                        <td className={`px-4 py-3 font-semibold ${difference === null || difference === 0 ? 'text-slate-500' : difference < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                          {difference === null ? '-' : quantity(difference, ingredient.unit)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="p-4 text-sm text-slate-500">Tidak ada gudang aktif dari Amphitheater.</p>
           )}
         </section>
 

@@ -52,6 +52,22 @@ async function run() {
         }
       });
     }
+    if (String(url).includes('/api/store/product-sales?')) {
+      return mockResponse(200, {
+        success: true,
+        data: {
+          products: [{
+            menuItemId: 'menu-1',
+            productName: 'Kopi Susu',
+            quantity: 3,
+            subtotal: 75000,
+            recipeCostAvailable: true,
+            addons: [],
+            toppings: []
+          }]
+        }
+      });
+    }
     throw new Error(`Unexpected request: ${url}`);
   };
 
@@ -73,6 +89,12 @@ async function run() {
     assert.ok(requests.some(({ url }) =>
       url.includes('startDate=2026-11-01') && url.includes('endDate=2026-11-30')
     ));
+    const productSales = await oauth2ClientService.fetchProductSales(
+      '2026-11-01T00:00:00.000Z',
+      '2026-11-30T23:59:59.999Z'
+    );
+    assert.equal(productSales.products[0].menuItemId, 'menu-1');
+    assert.ok(requests.some(({ url }) => url.includes('/api/store/product-sales?')));
 
     oauth2ClientService.tokenCache = null;
     oauth2ClientService.tokenExpiresAt = null;

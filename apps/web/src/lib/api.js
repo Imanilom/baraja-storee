@@ -119,6 +119,27 @@ export const api = {
   getDailyInventoryReconciliation: (params) =>
     fetchApi(`/inventory/daily?${params}`),
   getCoffeeInventory: () => fetchApi('/integration/coffee/inventory'),
+  adjustCoffeeIngredientStock: (productId, data) =>
+    fetchApi(`/integration/coffee/ingredients/${encodeURIComponent(productId)}/stock`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  mapStoreProductToCoffeeIngredient: (data) =>
+    fetchApi('/integration/coffee/product-mappings', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  getCoffeeRecipes: () => fetchApi('/integration/coffee/recipes'),
+  createCoffeeRecipe: (data) =>
+    fetchApi('/integration/coffee/recipes', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateCoffeeRecipe: (recipeId, data) =>
+    fetchApi(`/integration/coffee/recipes/${encodeURIComponent(recipeId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
   createWasteRecord: (data) =>
     fetchApi('/waste', {
       method: 'POST',

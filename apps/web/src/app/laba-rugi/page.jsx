@@ -17,6 +17,10 @@ import {
   Calendar
 } from 'lucide-react';
 
+const money = (value) => value === null || value === undefined
+  ? 'Belum lengkap'
+  : `Rp ${Number(value).toLocaleString('id-ID')}`;
+
 export default function LabaRugiPage() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -67,12 +71,12 @@ export default function LabaRugiPage() {
 
   const summary = report?.summary || {
     total_revenue: 0,
-    total_cogs: 0,
-    gross_profit: 0,
-    gross_margin_percentage: 0,
+    total_cogs: null,
+    gross_profit: null,
+    gross_margin_percentage: null,
     operating_expenses: 0,
-    net_profit: 0,
-    net_margin_percentage: 0
+    net_profit: null,
+    net_margin_percentage: null
   };
 
   return (
@@ -151,7 +155,7 @@ export default function LabaRugiPage() {
             <div>
               <p className="font-semibold text-white">OAuth 2.0 Route Integration Active</p>
               <p className="text-slate-400 text-[11px]">
-                API: <code className="text-emerald-300">/api/store/revenue</code> dan <code className="text-emerald-300">/api/store/sales-income</code> &bull; OAuth 2.0 Bearer
+                API: <code className="text-emerald-300">/api/store/revenue</code>, <code className="text-emerald-300">/api/store/sales-income</code>, <code className="text-emerald-300">/api/store/product-sales</code> &bull; OAuth 2.0 Bearer
               </p>
             </div>
           </div>
@@ -188,10 +192,12 @@ export default function LabaRugiPage() {
               2. HPP (Beban Belanja)
             </span>
             <div className="text-xl font-black text-slate-900">
-              Rp {summary.total_cogs.toLocaleString('id-ID')}
+              {money(summary.total_cogs)}
             </div>
             <p className="text-[10px] text-slate-500 font-medium">
-              Realisasi Marketlist & Invoices
+              {summary.cogs_complete
+                ? 'Resep × harga aktual pembelian terakhir'
+                : `Belum lengkap; terhitung sementara ${money(summary.known_cogs)}`}
             </p>
           </div>
 
@@ -201,10 +207,10 @@ export default function LabaRugiPage() {
               3. Laba Kotor (Gross Profit)
             </span>
             <div className="text-xl font-black text-emerald-900">
-              Rp {summary.gross_profit.toLocaleString('id-ID')}
+              {money(summary.gross_profit)}
             </div>
             <p className="text-[10px] text-emerald-700 font-semibold">
-              Gross Margin: {summary.gross_margin_percentage}%
+              Gross Margin: {summary.gross_margin_percentage ?? '-'}%
             </p>
           </div>
 
@@ -240,10 +246,10 @@ export default function LabaRugiPage() {
               5. Laba Bersih (Net Profit)
             </span>
             <div className="text-xl font-black text-white">
-              Rp {summary.net_profit.toLocaleString('id-ID')}
+              {money(summary.net_profit)}
             </div>
             <p className="text-[10px] text-emerald-100 font-semibold">
-              Net Margin: {summary.net_margin_percentage}%
+              Net Margin: {summary.net_margin_percentage ?? '-'}%
             </p>
           </div>
         </div>
@@ -299,35 +305,102 @@ export default function LabaRugiPage() {
             )}
           </div>
 
-          {/* Purchasing COGS Breakdown by Supplier */}
+          {/* Recipe COGS Breakdown by sold product */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-800">Alokasi HPP per Supplier</h3>
+              <div>
+                <h3 className="font-bold text-sm text-slate-800">HPP produk terjual</h3>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Resep Amphitheater × harga aktual pembelian terakhir di Store.
+                </p>
+              </div>
               <Building className="w-4 h-4 text-teal-600" />
             </div>
 
             <div className="space-y-3">
-              {report?.cogs_breakdown?.length === 0 ? (
-                <p className="text-xs text-slate-400 py-4 text-center">Belum ada invoice per supplier terbit.</p>
-              ) : (
-                report?.cogs_breakdown?.map((item, idx) => (
-                  <div key={idx} className="space-y-1">
-                    <div className="flex justify-between text-xs font-semibold text-slate-700">
-                      <span>{item.supplier}</span>
-                      <span>Rp {item.amount.toLocaleString('id-ID')}</span>
+              {report?.product_cogs_breakdown?.length ? (
+                report.product_cogs_breakdown.map((item, idx) => (
+                  <details key={`${item.menu_item_id}-${idx}`} className="rounded-lg border border-slate-100 p-3">
+                    <summary className="cursor-pointer list-none space-y-1">
+                      <div className="flex justify-between gap-3 text-xs font-semibold text-slate-700">
+                        <span>{item.product_name} · {item.quantity_sold} terjual</span>
+                        <span>{money(item.total_hpp)}</span>
+                      </div>
+                      <div className="flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
+                        <span>HPP per porsi {money(item.unit_hpp)}</span>
+                        <span>Pendapatan {money(item.sales_amount)}</span>
+                        <span>Laba kotor {money(item.gross_profit)} ({item.gross_margin_percentage ?? '-'}%)</span>
+                      </div>
+                      <p className="text-[10px] font-semibold text-teal-700">Buka rincian bahan dan harga pembelian</p>
+                    </summary>
+                    <div className="mt-3 overflow-x-auto">
+                      <table className="min-w-[700px] w-full text-left text-[10px]">
+                        <thead className="border-b border-slate-200 text-slate-500">
+                          <tr>
+                            <th className="px-2 py-2">Bahan</th>
+                            <th className="px-2 py-2">Resep / porsi</th>
+                            <th className="px-2 py-2">Total pemakaian</th>
+                            <th className="px-2 py-2">Harga beli terakhir</th>
+                            <th className="px-2 py-2">Sumber harga</th>
+                            <th className="px-2 py-2">HPP / porsi</th>
+                            <th className="px-2 py-2">Total HPP bahan</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-slate-600">
+                          {item.ingredients.map((ingredient, ingredientIndex) => (
+                            <tr key={`${ingredient.sku}-${ingredientIndex}`}>
+                              <td className="px-2 py-2 font-semibold text-slate-700">
+                                {ingredient.ingredient}
+                                <span className="block font-normal text-slate-400">{ingredient.sku}</span>
+                              </td>
+                              <td className="px-2 py-2 whitespace-nowrap">
+                                {ingredient.quantity_per_sale} {ingredient.recipe_unit}
+                              </td>
+                              <td className="px-2 py-2 whitespace-nowrap">
+                                {ingredient.quantity_for_sold} {ingredient.recipe_unit}
+                              </td>
+                              <td className="px-2 py-2 whitespace-nowrap">
+                                {money(ingredient.latest_purchase_unit_price)} / {ingredient.purchase_unit}
+                                {ingredient.purchase_to_stock_conversion_factor !== 1 && (
+                                  <span className="block text-slate-400">
+                                    1 {ingredient.purchase_unit} = {ingredient.purchase_to_stock_conversion_factor} {ingredient.stock_unit}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-2 py-2">
+                                <span>{ingredient.latest_supplier_name || 'Supplier tidak tercatat'}</span>
+                                <span className="block text-slate-400">
+                                  {ingredient.latest_purchase_date
+                                    ? new Date(ingredient.latest_purchase_date).toLocaleDateString('id-ID')
+                                    : 'Tanggal tidak tercatat'}
+                                  {ingredient.latest_purchase_number ? ` · ${ingredient.latest_purchase_number}` : ''}
+                                </span>
+                              </td>
+                              <td className="px-2 py-2 whitespace-nowrap">{money(ingredient.cost_per_sale)}</td>
+                              <td className="px-2 py-2 whitespace-nowrap font-semibold">{money(ingredient.total_cost)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
-                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                      <div
-                        className="bg-teal-500 h-full rounded-full"
-                        style={{
-                          width: `${Math.min(100, (item.amount / (summary.total_cogs || 1)) * 100)}%`
-                        }}
-                      />
-                    </div>
-                  </div>
+                  </details>
                 ))
+              ) : (
+                <p className="text-xs text-slate-400 py-4 text-center">
+                  Belum ada penjualan produk dengan resep dan pembelian bahan yang cocok.
+                </p>
               )}
             </div>
+            {report?.summary?.cogs_missing_products?.length > 0 && (
+              <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">
+                HPP belum lengkap. Laba kotor dan laba bersih tidak dihitung karena:
+                <ul className="mt-1 list-disc pl-4">
+                  {report.summary.cogs_missing_products.map((item, index) => (
+                    <li key={`${item.product_name}-${index}`}>{item.product_name}: {item.reason}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
 
           {/* Operating Expense Section & Simulator */}

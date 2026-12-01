@@ -194,7 +194,7 @@ async function buildWastePayload(wasteId, eventId = randomUUID()) {
     external_waste_id: waste._id.toString(),
     external_product_id: product._id.toString(),
     external_unit_id: product.unit_id?._id?.toString() || product.unit_id?.toString() || '',
-    source_unit: waste.unit_name || product.unit_id?.abbreviation || product.unit_id?.name || '',
+    source_unit: waste.unit_name || product.unit_id?.name || product.unit_id?.abbreviation || '',
     external_location_id: waste.location_id._id.toString(),
     location_name: waste.location_id.name || '',
     quantity: waste.quantity,

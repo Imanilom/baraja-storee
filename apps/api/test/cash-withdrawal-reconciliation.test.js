@@ -3,6 +3,8 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const { OVERHEAD_CATEGORIES, PAYMENT_METHOD } = require('@purchasing/constants');
 const CashTransaction = require('../src/modules/cash-flow/cash-transaction.model');
+const Purchase = require('../src/modules/purchases/purchase.model');
+const Supplier = require('../src/modules/suppliers/supplier.model');
 const CashWithdrawalReconciliation = require('../src/modules/cash-flow/cash-withdrawal-reconciliation.model');
 const Overhead = require('../src/modules/overheads/overhead.model');
 const OverheadPayment = require('../src/modules/overheads/overhead-payment.model');
@@ -20,6 +22,7 @@ const run = async () => {
   try {
     await mongoose.connect(mongod.getUri());
     const userId = new mongoose.Types.ObjectId();
+    const supplier = await Supplier.create({ name: 'Supplier Tunai', code: 'SUP-TUNAI' });
     const withdrawal = await CashTransaction.create({
       transaction_number: 'TT-20261110-0001',
       type: 'withdrawal',
@@ -37,6 +40,14 @@ const run = async () => {
       payment_method: PAYMENT_METHOD.CASH,
       expense_date: new Date('2026-11-11T03:00:00.000Z'),
       recorded_by: userId
+    });
+    const cashPurchase = await Purchase.create({
+      purchase_number: 'TRX-20261111-0001',
+      supplier_id: supplier._id,
+      payment_method: 'cash',
+      payment_source: 'cash',
+      total_actual: 30000,
+      purchased_at: new Date('2026-11-11T04:00:00.000Z')
     });
     const secondExpense = await Overhead.create({
       title: 'Air galon',
@@ -94,6 +105,7 @@ const run = async () => {
 
     const overheadOptions = await getCashOverheadOptions(withdrawal._id);
     assert.deepStrictEqual(overheadOptions.options.map((option) => option.key).sort(), [
+      `purchase:${cashPurchase._id}`,
       `overhead:${firstExpense._id}`,
       `overhead:${secondExpense._id}`,
       `overhead:${tooLargeExpense._id}`,
@@ -106,6 +118,7 @@ const run = async () => {
         ...statementRow,
         cashTransactionId: String(withdrawal._id),
         allocationKeys: [
+          `purchase:${cashPurchase._id}`,
           `overhead:${firstExpense._id}`,
           `overhead:${secondExpense._id}`,
           `overhead-payment:${cashTempoPayment._id}`
@@ -115,13 +128,13 @@ const run = async () => {
     const saved = await saveCashWithdrawalReconciliations(savePayload);
     assert.deepStrictEqual(saved, {
       saved_count: 1,
-      allocation_count: 3,
-      allocated_amount: 130000,
-      remaining_amount: 70000
+      allocation_count: 4,
+      allocated_amount: 160000,
+      remaining_amount: 40000
     });
     const savedOptions = await getCashOverheadOptions(withdrawal._id);
-    assert.strictEqual(savedOptions.selected_keys.length, 3);
-    assert.strictEqual(savedOptions.allocated_amount, 130000);
+    assert.strictEqual(savedOptions.selected_keys.length, 4);
+    assert.strictEqual(savedOptions.allocated_amount, 160000);
     assert.strictEqual(await CashWithdrawalReconciliation.countDocuments(), 1);
 
     await assert.rejects(

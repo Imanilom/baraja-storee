@@ -4,7 +4,7 @@ const allocationSchema = new mongoose.Schema(
   {
     source_type: {
       type: String,
-      enum: ['overhead', 'overhead_payment'],
+      enum: ['purchase', 'overhead', 'overhead_payment'],
       required: true
     },
     source_id: {

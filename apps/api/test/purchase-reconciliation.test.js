@@ -1,7 +1,11 @@
 const assert = require('assert');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { OVERHEAD_CATEGORIES, PAYMENT_METHOD } = require('@purchasing/constants');
 const Supplier = require('../src/modules/suppliers/supplier.model');
+const Marketlist = require('../src/modules/marketlists/marketlist.model');
+const Overhead = require('../src/modules/overheads/overhead.model');
+const OverheadPayment = require('../src/modules/overheads/overhead-payment.model');
 const Purchase = require('../src/modules/purchases/purchase.model');
 const PurchaseItem = require('../src/modules/purchases/purchase-item.model');
 const DebtPayment = require('../src/modules/purchases/debt-payment.model');
@@ -321,6 +325,136 @@ const run = async () => {
     }).lean();
     assert.deepStrictEqual(savedDownPaymentRecord.debt_payment_ids.map(String), [String(downPayment._id)]);
     assert.deepStrictEqual(savedDownPaymentRecord.purchase_ids.map(String), [String(tempoPurchase._id)]);
+
+    const overheadUserId = new mongoose.Types.ObjectId();
+    const marketlistSupplier = await Supplier.create({
+      name: 'Supplier Marketlist',
+      code: 'SUP-MARKETLIST'
+    });
+    const marketlist = await Marketlist.create({
+      marketlist_number: 'ML-20260415-0001',
+      date: new Date('2026-04-15T00:00:00.000Z'),
+      required_date: new Date('2026-04-16T00:00:00.000Z'),
+      created_by: overheadUserId
+    });
+    const marketlistPurchase = await Purchase.create({
+      purchase_number: 'TRX-20260415-0001',
+      marketlist_id: marketlist._id,
+      supplier_id: marketlistSupplier._id,
+      payment_method: 'transfer',
+      payment_source: 'bank',
+      total_actual: 225000,
+      purchased_at: new Date('2026-04-15T04:00:00.000Z')
+    });
+    await PurchaseItem.create({
+      purchase_id: marketlistPurchase._id,
+      product_name: 'Susu UHT 1L',
+      unit_name: 'kotak',
+      actual_qty: 5,
+      actual_unit_price: 45000,
+      actual_subtotal: 225000
+    });
+    const marketlistPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 39,
+        date: '2026-04-15',
+        description: 'TRANSFER SUPPLIER MARKETLIST',
+        amount: 225000
+      }]
+    });
+    assert.strictEqual(marketlistPreview.rows[0].status, 'matched');
+    assert.strictEqual(marketlistPreview.rows[0].purchase.marketlist_number, 'ML-20260415-0001');
+    assert.deepStrictEqual(marketlistPreview.rows[0].purchase.items, [{
+      name: 'Susu UHT 1L',
+      unit: 'kotak',
+      quantity: 5,
+      unit_price: 45000,
+      subtotal: 225000
+    }]);
+
+    const transferOverhead = await Overhead.create({
+      title: 'Tagihan listrik toko',
+      category: OVERHEAD_CATEGORIES.LISTRIK_AIR_GAS,
+      amount: 450000,
+      payment_method: PAYMENT_METHOD.TRANSFER,
+      expense_date: new Date('2026-04-15T04:00:00.000Z'),
+      recorded_by: overheadUserId
+    });
+    const overheadPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 40,
+        date: '2026-04-15',
+        description: 'TRANSFER TAGIHAN LISTRIK TOKO',
+        amount: 450000
+      }]
+    });
+    assert.strictEqual(overheadPreview.rows[0].status, 'matched');
+    assert.strictEqual(overheadPreview.rows[0].purchase.key, `overhead-transfer:${transferOverhead._id}`);
+    const savedOverhead = await savePurchaseReconciliations({
+      rows: [{
+        rowNumber: 40,
+        date: '2026-04-15',
+        description: 'TRANSFER TAGIHAN LISTRIK TOKO',
+        amount: 450000,
+        candidateKeys: [`overhead-transfer:${transferOverhead._id}`],
+        matchType: 'automatic'
+      }]
+    });
+    assert.strictEqual(savedOverhead.saved_count, 1);
+    const savedOverheadRecord = await PurchaseReconciliation.findOne({
+      statement_description: 'TRANSFER TAGIHAN LISTRIK TOKO'
+    }).lean();
+    assert.deepStrictEqual(savedOverheadRecord.overhead_ids.map(String), [String(transferOverhead._id)]);
+
+    const tempoOverhead = await Overhead.create({
+      title: 'Perbaikan mesin',
+      category: OVERHEAD_CATEGORIES.PEMELIHARAAN_ASET,
+      amount: 800000,
+      payment_method: PAYMENT_METHOD.TEMPO,
+      expense_date: new Date('2026-04-10T04:00:00.000Z'),
+      recorded_by: overheadUserId
+    });
+    const overheadPayment = await OverheadPayment.create({
+      overhead_id: tempoOverhead._id,
+      amount: 300000,
+      payment_method: PAYMENT_METHOD.TRANSFER,
+      paid_at: new Date('2026-04-16T04:00:00.000Z'),
+      reference_number: 'OVH-PAY-01',
+      recorded_by: overheadUserId
+    });
+    const overheadPaymentPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 41,
+        date: '2026-04-16',
+        description: 'TRANSFER OVH-PAY-01',
+        amount: 300000
+      }]
+    });
+    assert.strictEqual(overheadPaymentPreview.rows[0].status, 'matched');
+    assert.strictEqual(
+      overheadPaymentPreview.rows[0].purchase.key,
+      `overhead-payment-transfer:${overheadPayment._id}`
+    );
+    await savePurchaseReconciliations({
+      rows: [{
+        rowNumber: 41,
+        date: '2026-04-16',
+        description: 'TRANSFER OVH-PAY-01',
+        amount: 300000,
+        candidateKeys: [`overhead-payment-transfer:${overheadPayment._id}`],
+        matchType: 'automatic'
+      }]
+    });
+    const savedOverheadPaymentRecord = await PurchaseReconciliation.findOne({
+      statement_description: 'TRANSFER OVH-PAY-01'
+    }).lean();
+    assert.deepStrictEqual(
+      savedOverheadPaymentRecord.overhead_payment_ids.map(String),
+      [String(overheadPayment._id)]
+    );
 
     const duplicateRows = await reconcilePurchaseMutations({
       debitMode: 'positive',
