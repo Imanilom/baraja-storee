@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { AlertCircle, CheckCircle2, FileSearch, LoaderCircle, Upload, X } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { AlertCircle, FileSearch, LoaderCircle, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
 import {
   cellToText,
@@ -24,6 +24,7 @@ const statusLabels = {
   matched: 'Cocok otomatis',
   manual_matched: 'Dipilih manual',
   already_reconciled: 'Sudah tersimpan',
+  cash_withdrawal: 'Tarik tunai terdeteksi',
   amount_mismatch: 'Nama/ref cocok, nominal berbeda',
   ambiguous: 'Perlu diperiksa',
   invalid_amount: 'Nominal tidak valid',
@@ -35,6 +36,7 @@ const statusStyles = {
   matched: 'bg-emerald-100 text-emerald-800',
   manual_matched: 'bg-blue-100 text-blue-800',
   already_reconciled: 'bg-slate-200 text-slate-700',
+  cash_withdrawal: 'bg-violet-100 text-violet-800',
   amount_mismatch: 'bg-amber-100 text-amber-800',
   ambiguous: 'bg-orange-100 text-orange-800',
   invalid_amount: 'bg-red-100 text-red-800',
@@ -85,7 +87,6 @@ export default function PurchaseReconciliationModal({ onClose }) {
   const [loadingFile, setLoadingFile] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [savingWithdrawals, setSavingWithdrawals] = useState(false);
 
   const resetWithdrawalReconciliation = () => {
     setWithdrawalResult(null);
@@ -213,7 +214,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
 
   const handleSaveResults = async () => {
     if (!result || manualSelectionPending) return;
-    const rows = result.rows
+    const purchaseRows = result.rows
       .filter((row) => row.status === 'matched' || row.status === 'manual_matched')
       .map((row) => {
         const selected = row.purchases || (row.purchase ? [row.purchase] : []);
@@ -230,18 +231,54 @@ export default function PurchaseReconciliationModal({ onClose }) {
         };
       })
       .filter((row) => row.candidateKeys.length > 0);
-    if (rows.length === 0) {
-      setError('Belum ada hasil cocok yang dapat disimpan.');
+    const withdrawalRows = (withdrawalResult?.rows || [])
+      .filter((row) => withdrawalSelections[row.rowNumber])
+      .map((row) => ({
+        rowNumber: row.rowNumber,
+        date: row.date,
+        description: row.description,
+        reference: row.reference,
+        amount: row.amount,
+        cashTransactionId: withdrawalSelections[row.rowNumber],
+        allocationKeys: selectedOverheads[row.rowNumber] || []
+      }));
+    if (purchaseRows.length === 0 && withdrawalRows.length === 0) {
+      setError('Pilih transaksi transfer atau tarik tunai yang cocok sebelum menyimpan.');
       return;
     }
 
     setError('');
     setSaving(true);
     try {
-      const response = await api.savePurchaseReconciliations({ rows });
-      setSavedResult(response.data);
+      const operations = [];
+      if (purchaseRows.length) {
+        operations.push({
+          type: 'purchase',
+          request: api.savePurchaseReconciliations({ rows: purchaseRows })
+        });
+      }
+      if (withdrawalRows.length) {
+        operations.push({
+          type: 'withdrawal',
+          request: api.saveCashWithdrawalReconciliations({ rows: withdrawalRows })
+        });
+      }
+      const responses = await Promise.allSettled(operations.map((operation) => operation.request));
+      const failures = [];
+      responses.forEach((response, index) => {
+        if (response.status === 'fulfilled') {
+          if (operations[index].type === 'purchase') setSavedResult(response.value.data);
+          if (operations[index].type === 'withdrawal') setWithdrawalSaveResult(response.value.data);
+        } else {
+          failures.push(response.reason?.message || `Penyimpanan ${operations[index].type} gagal.`);
+        }
+      });
+      if (failures.length) {
+        const partialSave = responses.some((response) => response.status === 'fulfilled');
+        setError(`${failures.join(' ')}${partialSave ? ' Sebagian hasil sudah tersimpan; periksa status dan jalankan ulang untuk sisanya.' : ''}`);
+      }
     } catch (requestError) {
-      setError(requestError.message || 'Hasil rekonsiliasi gagal disimpan.');
+      setError(requestError.message || 'Sebagian hasil rekonsiliasi gagal disimpan. Periksa kembali status penyimpanan.');
     } finally {
       setSaving(false);
     }
@@ -319,36 +356,6 @@ export default function PurchaseReconciliationModal({ onClose }) {
     }
   };
 
-  const handleSaveWithdrawalResults = async () => {
-    if (!withdrawalResult) return;
-    const rows = withdrawalResult.rows
-      .filter((row) => withdrawalSelections[row.rowNumber])
-      .map((row) => ({
-        rowNumber: row.rowNumber,
-        date: row.date,
-        description: row.description,
-        reference: row.reference,
-        amount: row.amount,
-        cashTransactionId: withdrawalSelections[row.rowNumber],
-        allocationKeys: selectedOverheads[row.rowNumber] || []
-      }));
-    if (rows.length === 0) {
-      setError('Pilih transaksi tarik tunai yang cocok terlebih dahulu.');
-      return;
-    }
-
-    setError('');
-    setSavingWithdrawals(true);
-    try {
-      const response = await api.saveCashWithdrawalReconciliations({ rows });
-      setWithdrawalSaveResult(response.data);
-    } catch (requestError) {
-      setError(requestError.message || 'Rekonsiliasi tarik tunai gagal disimpan.');
-    } finally {
-      setSavingWithdrawals(false);
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-6">
       <section
@@ -364,8 +371,8 @@ export default function PurchaseReconciliationModal({ onClose }) {
               Rekonsiliasi Mutasi Bank
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Cocokkan debit transfer dengan pembelian atau overhead. Tarik tunai dapat dipetakan lagi ke belanja
-              supplier tunai dan overhead tunai.
+              Cocokkan transfer pembelian/overhead dan tarik tunai pada daftar mutasi yang sama. Penggunaan dana tarik
+              tunai dapat ditautkan ke belanja supplier tunai atau overhead.
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Tutup">
@@ -503,7 +510,9 @@ export default function PurchaseReconciliationModal({ onClose }) {
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Debit dianalisis</p>
                   <p className="mt-1 text-2xl font-black text-slate-800">{result.summary.debit_rows}</p>
-                  <p className="text-[10px] text-slate-500">{result.summary.excluded_rows} baris kredit/kosong dilewati</p>
+                  <p className="text-[10px] text-slate-500">
+                    {result.summary.excluded_rows} kredit/kosong dilewati · {result.summary.cash_withdrawal_rows || 0} tarik tunai
+                  </p>
                 </div>
               </div>
 
@@ -526,19 +535,24 @@ export default function PurchaseReconciliationModal({ onClose }) {
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                 <div className="text-xs text-emerald-900">
-                  <p className="font-bold">Simpan hasil rekonsiliasi transfer</p>
+                  <p className="font-bold">Simpan hasil rekonsiliasi</p>
                   <p className="mt-1">
-                    {result.rows.filter((row) => row.status === 'matched' || row.status === 'manual_matched').length} baris cocok.
+                    {result.rows.filter((row) => row.status === 'matched' || row.status === 'manual_matched').length} transfer belanja/overhead cocok
+                    · {Object.values(withdrawalSelections).filter(Boolean).length} tarik tunai dipilih.
                     {result.summary.already_reconciled_rows > 0 &&
                       ` ${result.summary.already_reconciled_rows} baris sudah tersimpan sebelumnya.`}
-                    {result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched')
-                      ? ' Kecocokan akan disimpan sebagai referensi rekonsiliasi.'
-                      : ' Semua hasil cocok sudah tersimpan; tidak ada yang disimpan ulang.'}
+                    {' '}Penyimpanan dilakukan bersama untuk semua pilihan di tabel.
                   </p>
                   {savedResult && (
                     <p role="status" className="mt-1 font-semibold">
                       Tersimpan: {savedResult.saved_count} baris; alias supplier {savedResult.alias_saved_count} disimpan,
                       {` ${savedResult.alias_conflict_count} konflik, ${savedResult.alias_skipped_count} dilewati.`}
+                    </p>
+                  )}
+                  {withdrawalSaveResult && (
+                    <p role="status" className="mt-1 font-semibold">
+                      Tarik tunai tersimpan: {withdrawalSaveResult.saved_count} mutasi; {withdrawalSaveResult.allocation_count} penggunaan dana
+                      dialokasikan {formatRupiah(withdrawalSaveResult.allocated_amount)}; sisa dana {formatRupiah(withdrawalSaveResult.remaining_amount)}.
                     </p>
                   )}
                 </div>
@@ -549,12 +563,14 @@ export default function PurchaseReconciliationModal({ onClose }) {
                     saving ||
                     submitting ||
                     manualSelectionPending ||
-                    !result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched')
+                    Object.values(loadingOverheads).some(Boolean) ||
+                    (!result.rows.some((row) => row.status === 'matched' || row.status === 'manual_matched') &&
+                      !Object.values(withdrawalSelections).some(Boolean))
                   }
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                  {saving ? 'Menyimpan...' : 'Simpan hasil cocok'}
+                  {saving ? 'Menyimpan...' : 'Simpan pilihan rekonsiliasi'}
                 </button>
               </div>
 
@@ -567,7 +583,7 @@ export default function PurchaseReconciliationModal({ onClose }) {
                         <th className="px-3 py-3">Mutasi rekening</th>
                         <th className="px-3 py-3 text-right">Nominal debit</th>
                         <th className="px-3 py-3">Hasil rekonsiliasi</th>
-                        <th className="px-3 py-3">Transaksi Baraja Store</th>
+                        <th className="px-3 py-3">Transfer / tarik tunai Baraja Store</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -591,8 +607,24 @@ export default function PurchaseReconciliationModal({ onClose }) {
                           selectedManualCandidates.reduce((total, option) => total + option.amount, 0);
                         const manualAmountDifference = row.manual_amount_difference ??
                           (selectedManualCandidates.length > 0 ? row.amount - manualPurchaseTotal : null);
+                        const isCashWithdrawalRow = row.status === 'cash_withdrawal';
+                        const withdrawalRow = withdrawalResult?.rows.find(
+                          (item) => item.rowNumber === row.rowNumber
+                        );
+                        const selectedWithdrawal = withdrawalRow?.candidates.find(
+                          (item) => item.id === withdrawalSelections[row.rowNumber]
+                        );
+                        const cashUseOptions = overheadOptions[row.rowNumber] || [];
+                        const selectedCashUseKeys = selectedOverheads[row.rowNumber] || [];
+                        const allocatedCashUse = cashUseOptions.reduce(
+                          (total, option) => total + (
+                            selectedCashUseKeys.includes(option.key) ? option.amount : 0
+                          ),
+                          0
+                        );
                         return (
-                          <tr key={`${row.rowNumber}-${index}`} className="align-top">
+                          <Fragment key={`${row.rowNumber}-${index}`}>
+                          <tr className="align-top">
                             <td className="whitespace-nowrap px-3 py-3 text-slate-500">
                               <span className="block font-bold text-slate-700">Baris {row.rowNumber}</span>
                               {row.date || '-'}
@@ -611,6 +643,52 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               <p className="mt-1 max-w-xs text-[10px] leading-relaxed text-slate-500">{row.reason}</p>
                             </td>
                             <td className="px-3 py-3">
+                              {isCashWithdrawalRow ? (
+                                <div className="space-y-2">
+                                  <p className="text-[10px] font-semibold text-violet-800">
+                                    Keterangan menyebut tarik tunai. Pindahkan saldo dari bank ke kas.
+                                  </p>
+                                  {withdrawalRow?.candidates.length > 0 && (
+                                    <label className="block text-[10px] font-bold text-slate-700">
+                                      Transaksi Bank → Kas yang sudah dicatat
+                                      <select
+                                        value={withdrawalSelections[row.rowNumber] || ''}
+                                        onChange={(event) => handleWithdrawalSelection(
+                                          row.rowNumber,
+                                          event.target.value
+                                        )}
+                                        className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs font-normal"
+                                      >
+                                        <option value="">Pilih transaksi tarik tunai</option>
+                                        {withdrawalRow.candidates.map((item) => (
+                                          <option key={item.id} value={item.id}>
+                                            {item.transaction_number} · {formatCandidateDate(item.date)} · {formatRupiah(item.amount)}
+                                            {item.saved ? ' · sudah disimpan' : ''}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                  )}
+                                  {withdrawalRow && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCreateWithdrawalFromStatement(withdrawalRow)}
+                                      disabled={creatingWithdrawalRows[row.rowNumber] || !withdrawalRow.date}
+                                      className="rounded-md border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-[10px] font-bold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
+                                    >
+                                      {creatingWithdrawalRows[row.rowNumber]
+                                        ? 'Mencatat transfer Bank → Kas...'
+                                        : 'Catat sebagai tarik tunai Bank → Kas'}
+                                    </button>
+                                  )}
+                                  {!withdrawalRow?.candidates.length && !withdrawalRow && (
+                                    <p className="text-[10px] text-slate-500">
+                                      Baris ini tidak dapat diproses sebagai mutasi debit tarik tunai.
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <>
                               {candidate ? (
                                 <>
                                   <p className="font-semibold text-slate-800">
@@ -809,111 +887,37 @@ export default function PurchaseReconciliationModal({ onClose }) {
                               {row.candidates?.length > 1 && (
                                 <p className="mt-1 text-[10px] text-orange-700">{row.candidates.length} kandidat teratas ditampilkan</p>
                               )}
+                                </>
+                              )}
                             </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-              <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Tarik tunai dan pemetaan penggunaan dana</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    Cocokkan ke transaksi tarik tunai yang sudah dicatat atau tandai mutasi secara manual sebagai
-                    perpindahan Bank → Kas, meskipun keterangannya tidak memuat kata “tarik tunai”. Lalu tautkan
-                    belanja supplier dan overhead tunai dalam 30 hari. Sisa dana tetap menjadi saldo kas; pemetaan
-                    penggunaan tidak membuat pengeluaran baru.
-                  </p>
-                </div>
-                <div className="space-y-3">
-                    {withdrawalResult?.rows
-                      .map((row) => {
-                        const selectedWithdrawal = row.candidates.find(
-                          (candidate) => candidate.id === withdrawalSelections[row.rowNumber]
-                        );
-                        const options = overheadOptions[row.rowNumber] || [];
-                        const selectedKeys = selectedOverheads[row.rowNumber] || [];
-                        const allocated = options.reduce(
-                          (total, option) => total + (selectedKeys.includes(option.key) ? option.amount : 0),
-                          0
-                        );
-                        return (
-                          <div key={row.rowNumber} className="rounded-lg border border-slate-200 bg-white p-3">
-                            <div className="flex flex-wrap items-start justify-between gap-2 text-xs">
-                              <div>
-                                <p className="font-bold text-slate-800">
-                                  Baris {row.rowNumber} · {formatRupiah(row.amount)}
-                                </p>
-                                <p className="mt-0.5 text-slate-600">{row.description}</p>
-                                <p className="mt-0.5 text-[10px] text-slate-500">{row.date || 'Tanggal tidak tersedia'}</p>
-                              </div>
-                              <label className="w-full max-w-md text-[10px] font-bold text-slate-700">
-                                Transaksi tarik tunai internal
-                                <select
-                                  value={withdrawalSelections[row.rowNumber] || ''}
-                                  onChange={(event) => handleWithdrawalSelection(row.rowNumber, event.target.value)}
-                                  className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs font-normal"
-                                >
-                                  <option value="">Pilih transaksi tarik tunai</option>
-                                  {row.candidates.map((candidate) => (
-                                    <option key={candidate.id} value={candidate.id}>
-                                      {candidate.transaction_number} · {formatCandidateDate(candidate.date)} · {formatRupiah(candidate.amount)}
-                                      {candidate.saved ? ' · sudah pernah disimpan' : ''}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                            </div>
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                              {!row.candidates.length && (
-                                <p className="text-[10px] text-slate-500">
-                                  Belum ada transaksi tarik tunai tersimpan untuk mutasi ini.
-                                </p>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => handleCreateWithdrawalFromStatement(row)}
-                                disabled={creatingWithdrawalRows[row.rowNumber] || !row.date || !row.description}
-                                className="rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-                              >
-                                {creatingWithdrawalRows[row.rowNumber]
-                                  ? 'Mencatat transfer tarik tunai Bank → Kas...'
-                                  : 'Tandai sebagai transfer tarik tunai (Bank → Kas)'}
-                              </button>
-                            </div>
-                            {row.has_more_candidates && (
-                              <p className="mt-1 text-[10px] text-amber-700">
-                                Ada lebih dari 30 kandidat tarik tunai; daftar menampilkan 30 yang terdekat tanggalnya.
-                              </p>
-                            )}
-                            {selectedWithdrawal && (
-                              <div className="mt-3 border-t border-slate-100 pt-3">
+                          {isCashWithdrawalRow && selectedWithdrawal && (
+                            <tr>
+                              <td colSpan={5} className="border-t-0 bg-violet-50/40 px-4 pb-4">
                                 {loadingOverheads[row.rowNumber] ? (
                                   <p className="flex items-center gap-2 text-xs text-slate-500">
-                                    <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat penggunaan dana tunai...
+                                    <LoaderCircle className="h-4 w-4 animate-spin" /> Memuat belanja dan overhead tunai...
                                   </p>
                                 ) : (
-                                  <>
+                                  <div className="rounded-lg border border-violet-100 bg-white p-3">
                                     <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs">
                                       <p className="font-semibold text-slate-700">
-                                        Pilih belanja supplier atau overhead tunai (maksimal 30 hari setelah penarikan)
+                                        Pemetaan penggunaan dana (maksimal 30 hari setelah penarikan)
                                       </p>
                                       <p className="font-bold text-slate-800">
-                                        Dialokasikan {formatRupiah(allocated)} · Sisa kas {formatRupiah(selectedWithdrawal.amount - allocated)}
+                                        Dialokasikan {formatRupiah(allocatedCashUse)} · Sisa kas {formatRupiah(selectedWithdrawal.amount - allocatedCashUse)}
                                       </p>
                                     </div>
-                                    {options.length === 0 ? (
+                                    {cashUseOptions.length === 0 ? (
                                       <p className="rounded bg-slate-50 p-2 text-[10px] text-slate-500">
                                         Belum ada belanja tunai atau overhead tunai yang tersedia dalam rentang tanggal ini.
                                       </p>
                                     ) : (
                                       <div className="max-h-48 space-y-1 overflow-y-auto">
-                                        {options.map((option) => {
-                                          const checked = selectedKeys.includes(option.key);
+                                        {cashUseOptions.map((option) => {
+                                          const checked = selectedCashUseKeys.includes(option.key);
                                           const overBudget = !checked &&
-                                            allocated + option.amount > selectedWithdrawal.amount;
+                                            allocatedCashUse + option.amount > selectedWithdrawal.amount;
                                           return (
                                             <label
                                               key={option.key}
@@ -925,8 +929,8 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                                 disabled={overBudget}
                                                 onChange={(event) => {
                                                   const nextKeys = event.target.checked
-                                                    ? [...selectedKeys, option.key]
-                                                    : selectedKeys.filter((key) => key !== option.key);
+                                                    ? [...selectedCashUseKeys, option.key]
+                                                    : selectedCashUseKeys.filter((key) => key !== option.key);
                                                   setWithdrawalSaveResult(null);
                                                   setSelectedOverheads((current) => ({
                                                     ...current,
@@ -947,50 +951,25 @@ export default function PurchaseReconciliationModal({ onClose }) {
                                             </label>
                                           );
                                         })}
-                                    </div>
+                                      </div>
                                     )}
                                     {overheadHasMore[row.rowNumber] && (
                                       <p className="mt-1 text-[10px] text-amber-700">
                                         Ada lebih dari 500 overhead dalam rentang tanggal; daftar menampilkan 500 data pertama.
                                       </p>
                                     )}
-                                  </>
+                                  </div>
                                 )}
-                              </div>
-                            )}
-                          </div>
+                              </td>
+                            </tr>
+                          )}
+                          </Fragment>
                         );
                       })}
-                  </div>
-                {withdrawalResult?.summary.rows_with_withdrawal_candidates > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-200 pt-3">
-                    <div className="text-xs text-slate-700">
-                      {withdrawalResult.summary.rows_with_withdrawal_candidates} baris mutasi memiliki kandidat tarik tunai.
-                      {withdrawalSaveResult && (
-                        <p role="status" className="mt-1 font-semibold text-emerald-800">
-                          Tersimpan {withdrawalSaveResult.saved_count} mutasi; {withdrawalSaveResult.allocation_count} penggunaan dana
-                          dialokasikan {formatRupiah(withdrawalSaveResult.allocated_amount)}; sisa dana {formatRupiah(withdrawalSaveResult.remaining_amount)}.
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleSaveWithdrawalResults}
-                      disabled={savingWithdrawals || submitting ||
-                        Object.values(loadingOverheads).some(Boolean) ||
-                        !Object.values(withdrawalSelections).some(Boolean)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-bold text-white hover:bg-amber-800 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {savingWithdrawals && <LoaderCircle className="h-4 w-4 animate-spin" />}
-                      {savingWithdrawals ? 'Menyimpan...' : 'Simpan tarik tunai & overhead'}
-                    </button>
-                  </div>
-                )}
-              </section>
-              <p className="flex items-start gap-2 text-[10px] leading-relaxed text-slate-500">
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-indigo-500" />
-                Penandaan manual mencatat perpindahan internal Bank → Kas. Pemetaan belanja dan overhead hanya menautkan transaksi yang sudah ada; tidak membuat pengeluaran baru.
-              </p>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </section>
           )}
         </div>

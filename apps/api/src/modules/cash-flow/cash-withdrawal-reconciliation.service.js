@@ -11,7 +11,8 @@ const {
   isDebitDirection,
   parseAmount,
   parseStatementDate,
-  normalizePhrase
+  normalizePhrase,
+  isCashWithdrawalDescription
 } = require('./purchase-reconciliation.service');
 
 const MAX_STATEMENT_ROWS = 2000;
@@ -102,7 +103,8 @@ const formatCashWithdrawal = (withdrawal, saved) => ({
 });
 
 const reconcileCashWithdrawals = async ({ rows, debitMode = 'positive' } = {}) => {
-  const parsedRows = statementRows(rows, debitMode);
+  const parsedRows = statementRows(rows, debitMode)
+    .filter((row) => isCashWithdrawalDescription(row.description));
   const [withdrawals, savedRecords] = await Promise.all([
     CashTransaction.find({
       type: 'withdrawal',
@@ -163,8 +165,9 @@ const reconcileCashWithdrawals = async ({ rows, debitMode = 'positive' } = {}) =
 
 const createCashWithdrawalFromStatement = async ({ row, user } = {}) => {
   const [statementRow] = statementRows([row], 'positive');
-  if (!statementRow || !parseStatementDate(statementRow.date) || !statementRow.description) {
-    throw makeError('Pilih mutasi debit dengan tanggal dan keterangan yang valid.');
+  if (!statementRow || !parseStatementDate(statementRow.date) ||
+      !isCashWithdrawalDescription(statementRow.description)) {
+    throw makeError('Pilih mutasi debit yang keterangannya menyebut tarik tunai atau tarik cash.');
   }
   const fingerprint = createFingerprint(statementRow);
   const existingReconciliation = await CashWithdrawalReconciliation.findOne({ fingerprint })

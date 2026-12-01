@@ -409,6 +409,18 @@ const run = async () => {
       manuallyCheckedOverhead.rows[0].purchases[0].key,
       `overhead-transfer:${transferOverhead._id}`
     );
+    const cashWithdrawalPreview = await reconcilePurchaseMutations({
+      debitMode: 'positive',
+      rows: [{
+        rowNumber: 43,
+        date: '2026-04-15',
+        description: 'TR TO REMITT OCTOMOBILE tarik cash',
+        amount: 200000
+      }]
+    });
+    assert.strictEqual(cashWithdrawalPreview.rows[0].status, 'cash_withdrawal');
+    assert.strictEqual(cashWithdrawalPreview.rows[0].purchase, undefined);
+    assert.strictEqual(cashWithdrawalPreview.rows[0].manual_candidates, undefined);
     const savedOverhead = await savePurchaseReconciliations({
       rows: [{
         rowNumber: 40,

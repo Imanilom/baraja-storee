@@ -108,10 +108,24 @@ const run = async () => {
     const remittanceRow = {
       rowNumber: 11,
       date: '2026-11-12T04:33:47.000Z',
-      description: 'TR TO REMITT OCTOmobile TO BARA ADISULIANTO 001462023398 SSPIIDJA bb brj holland bakery',
+      description: 'TR TO REMITT OCTOmobile TO BARA ADISULIANTO 001462023398 SSPIIDJA bb brj holland bakery tarik cash',
       reference: 'SSPIIDJA',
       amount: 150000
     };
+    const ordinaryTransferRow = {
+      ...remittanceRow,
+      rowNumber: 12,
+      description: 'TR TO REMITT OCTOmobile TO ADRIAN BUDIYANTO syrup davinci'
+    };
+    const ordinaryTransferPreview = await reconcileCashWithdrawals({
+      rows: [ordinaryTransferRow],
+      debitMode: 'positive'
+    });
+    assert.strictEqual(ordinaryTransferPreview.rows.length, 0);
+    await assert.rejects(
+      createCashWithdrawalFromStatement({ row: ordinaryTransferRow, user: { _id: userId } }),
+      /menyebut tarik tunai atau tarik cash/
+    );
     const manuallyClassified = await createCashWithdrawalFromStatement({
       row: remittanceRow,
       user: { _id: userId }

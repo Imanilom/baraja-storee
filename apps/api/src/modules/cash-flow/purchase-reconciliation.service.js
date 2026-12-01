@@ -21,6 +21,12 @@ const normalizePhrase = (value) => String(value || '')
   .replace(/[^a-z0-9]+/g, ' ')
   .trim();
 
+const isCashWithdrawalDescription = (description) => {
+  const phrase = normalizePhrase(description);
+  return /\b(?:tarik\s+(?:tunai|cash)|penarikan\s+(?:tunai|cash)|cash\s+withdrawal|atm\s+withdrawal)\b/
+    .test(phrase);
+};
+
 const containsPhrase = (text, phrase) => {
   const normalizedPhrase = normalizePhrase(phrase);
   if (normalizedPhrase.length < 4) return false;
@@ -602,13 +608,21 @@ const reconcilePurchaseMutations = async ({
       date: source.date instanceof Date ? source.date.toISOString() : String(source.date || ''),
       description: String(source.description || '').slice(0, 500),
       reference: String(source.reference || '').slice(0, 200),
-      status: invalidDirection ? 'invalid_direction' : amount === null ? 'invalid_amount' : 'unmatched',
+      status: invalidDirection
+        ? 'invalid_direction'
+        : amount === null
+          ? 'invalid_amount'
+          : isCashWithdrawalDescription(source.description)
+            ? 'cash_withdrawal'
+            : 'unmatched',
       amount: amount === null ? null : Math.abs(amount),
       reason: invalidDirection
         ? 'Penanda debit/kredit tidak dikenali.'
         : amount === null
           ? 'Nominal debit tidak dapat dibaca.'
-          : 'Tidak ditemukan transaksi pembelian yang cocok.'
+          : isCashWithdrawalDescription(source.description)
+            ? 'Keterangan menyebut tarik tunai; cocokkan sebagai transfer internal Bank → Kas.'
+            : 'Tidak ditemukan transaksi pembelian yang cocok.'
     });
   });
 
@@ -851,7 +865,9 @@ const reconcilePurchaseMutations = async ({
   const matchedCount = statementRows.filter((row) => row.status === 'matched').length;
   const manualMatchedCount = statementRows.filter((row) => row.status === 'manual_matched').length;
   const alreadyReconciledCount = statementRows.filter((row) => row.status === 'already_reconciled').length;
-  const unmatchedCount = statementRows.length - matchedCount - manualMatchedCount - alreadyReconciledCount;
+  const cashWithdrawalCount = statementRows.filter((row) => row.status === 'cash_withdrawal').length;
+  const unmatchedCount = statementRows.length - matchedCount - manualMatchedCount -
+    alreadyReconciledCount - cashWithdrawalCount;
   const manualAmountMismatchCount = statementRows.filter((row) =>
     row.status === 'manual_matched' && row.manualAmountDifference !== 0
   ).length;
@@ -859,8 +875,9 @@ const reconcilePurchaseMutations = async ({
     result[row.status] = (result[row.status] || 0) + 1;
     return result;
   }, {});
-  const mismatchPercentage = statementRows.length
-    ? Number((((unmatchedCount + manualAmountMismatchCount) / statementRows.length) * 100).toFixed(2))
+  const reconciliationRows = statementRows.length - cashWithdrawalCount;
+  const mismatchPercentage = reconciliationRows
+    ? Number((((unmatchedCount + manualAmountMismatchCount) / reconciliationRows) * 100).toFixed(2))
     : 0;
 
   return {
@@ -871,9 +888,10 @@ const reconcilePurchaseMutations = async ({
       matched_rows: matchedCount,
       manual_matched_rows: manualMatchedCount,
       already_reconciled_rows: alreadyReconciledCount,
+      cash_withdrawal_rows: cashWithdrawalCount,
       unmatched_rows: unmatchedCount,
       mismatch_percentage: mismatchPercentage,
-      mismatch_denominator: 'baris debit rekening koran',
+      mismatch_denominator: 'baris debit rekening koran selain tarik tunai',
       counts
     },
     rows: statementRows.map((row) => {
@@ -934,7 +952,8 @@ const reconcilePurchaseMutations = async ({
         delete result.matchCandidates;
         delete result.matchSignals;
       }
-      if (row.amount !== null && !['invalid_amount', 'invalid_direction'].includes(row.status)) {
+      if (row.amount !== null &&
+          !['invalid_amount', 'invalid_direction', 'cash_withdrawal'].includes(row.status)) {
         result.manual_candidates = getManualCandidateOptions(
           row,
           manualCandidateTextIndex,
@@ -950,6 +969,7 @@ module.exports = {
   reconcilePurchaseMutations,
   parseAmount,
   normalizePhrase,
+  isCashWithdrawalDescription,
   parseStatementDate,
   createStatementFingerprint,
   getBeneficiarySuggestion,
