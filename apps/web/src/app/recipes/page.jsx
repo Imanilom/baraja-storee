@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
-import { BookOpen, ChevronDown, Edit3, Plus, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, Edit3, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
 
 const objectId = (value) => value?._id || value || '';
 const productName = (ingredient) =>
@@ -56,8 +56,24 @@ function SearchableSelect({
         }}
         disabled={disabled}
         placeholder={selected?.label || placeholder}
-        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
+        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 pr-8 text-xs outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
       />
+      {value && !open && !disabled && (
+        <button
+          type="button"
+          aria-label={`Batalkan pilihan ${ariaLabel}`}
+          title="Batalkan pilihan"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            onChange('');
+            setQuery('');
+            setOpen(false);
+          }}
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
       {open && !disabled && (
         <div
           role="listbox"
@@ -285,15 +301,27 @@ export default function RecipesPage() {
       setError('Pilih bahan dan isi jumlah resep yang lebih besar dari 0.');
       return;
     }
+    const isUnusedOption = (option, nameField, labelField) =>
+      !String(option[nameField] || '').trim() &&
+      !(labelField && String(option[labelField] || '').trim()) &&
+      !(option.ingredients || []).some((ingredient) =>
+        String(ingredient.productId || '').trim() || String(ingredient.quantity || '').trim()
+      );
+    const savedToppingOptions = toppingOptions.filter((option) =>
+      !isUnusedOption(option, 'toppingName')
+    );
+    const savedAddonOptions = addonOptions.filter((option) =>
+      !isUnusedOption(option, 'addonName', 'optionLabel')
+    );
     const hasInvalidOption = (options, nameField, labelField) => options.some((option) =>
       !String(option[nameField] || '').trim() ||
       (labelField && !String(option[labelField] || '').trim()) ||
-      !option.ingredients.length ||
+      !option.ingredients?.length ||
       option.ingredients.some((ingredient) => !ingredient.productId ||
         !Number.isFinite(Number(ingredient.quantity)) || Number(ingredient.quantity) <= 0)
     );
-    if (hasInvalidOption(toppingOptions, 'toppingName') ||
-        hasInvalidOption(addonOptions, 'addonName', 'optionLabel')) {
+    if (hasInvalidOption(savedToppingOptions, 'toppingName') ||
+        hasInvalidOption(savedAddonOptions, 'addonName', 'optionLabel')) {
       setError('Lengkapi nama opsi dan seluruh bahan dengan jumlah lebih dari 0.');
       return;
     }
@@ -311,11 +339,11 @@ export default function RecipesPage() {
     const payload = {
       menuItemId,
       baseIngredients: serializeIngredients(ingredients, true),
-      toppingOptions: toppingOptions.map((option) => ({
+      toppingOptions: savedToppingOptions.map((option) => ({
         toppingName: option.toppingName.trim(),
         ingredients: serializeIngredients(option.ingredients)
       })),
-      addonOptions: addonOptions.map((option) => ({
+      addonOptions: savedAddonOptions.map((option) => ({
         addonName: option.addonName.trim(),
         optionLabel: option.optionLabel.trim(),
         ingredients: serializeIngredients(option.ingredients)
@@ -366,7 +394,7 @@ export default function RecipesPage() {
             <span className="min-w-0">
               <span className="block text-xs font-bold uppercase tracking-wide text-slate-600">{title}</span>
               <span className="mt-0.5 block text-[10px] text-slate-500">
-                {options.length ? `${options.length} opsi · ` : ''}Bahan tambahan masuk HPP jika dipilih.
+                Opsional · {options.length ? `${options.length} opsi · ` : ''}Bahan tambahan masuk HPP jika dipilih.
               </span>
             </span>
           </button>
@@ -386,7 +414,6 @@ export default function RecipesPage() {
             <div className={`grid gap-2 ${isTopping ? 'sm:grid-cols-[1fr_auto]' : 'sm:grid-cols-[1fr_1fr_auto]'}`}>
               <input
                 aria-label={`${title} ${optionIndex + 1}`}
-                required
                 value={option[nameField]}
                 onChange={(event) => updateRecipeOption(kind, optionIndex, { [nameField]: event.target.value })}
                 disabled={saving}
@@ -396,7 +423,6 @@ export default function RecipesPage() {
               {!isTopping && (
                 <input
                   aria-label={`Label opsi add-on ${optionIndex + 1}`}
-                  required
                   value={option.optionLabel}
                   onChange={(event) => updateRecipeOption(kind, optionIndex, { optionLabel: event.target.value })}
                   disabled={saving}
@@ -406,7 +432,8 @@ export default function RecipesPage() {
               )}
               <button
                 type="button"
-                aria-label={`Hapus ${title.toLowerCase()} ${optionIndex + 1}`}
+                aria-label={`Batalkan opsi ${title.toLowerCase()} ${optionIndex + 1}`}
+                title="Batalkan opsi"
                 onClick={() => removeRecipeOption(kind, optionIndex)}
                 disabled={saving}
                 className={`justify-self-end rounded p-1 text-rose-600 hover:bg-rose-50 ${isTopping ? 'sm:col-start-2' : 'sm:col-start-3'}`}

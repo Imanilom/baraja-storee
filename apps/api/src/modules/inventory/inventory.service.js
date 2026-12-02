@@ -7,6 +7,7 @@ const GoodsReceipt = require('../receiving/goods-receipt.model');
 const GoodsReceiptItem = require('../receiving/goods-receipt-item.model');
 const Invoice = require('../invoices/invoice.model');
 const Waste = require('../waste/waste.model');
+const Product = require('../products/product.model');
 
 const getDayRange = ({ date: dateValue, startDate, endDate } = {}) => {
   if (startDate || endDate) {
@@ -66,6 +67,21 @@ class InventoryService {
         paid_at: { $lte: end }
       }).select('overhead_id amount paid_at')
     ]);
+
+    const productIds = [...new Set([
+      ...purchaseItems.map((item) => item.product_id),
+      ...receiptItems.map((item) => item.marketlist_item_id?.product_id?._id ||
+        item.marketlist_item_id?.product_id),
+      ...wasteRecords.map((record) => record.product_id)
+    ].filter(Boolean).map((id) => id.toString()))];
+    const productsWithCategories = await Product.find({ _id: { $in: productIds } })
+      .select('_id category_id')
+      .populate('category_id', 'name')
+      .lean();
+    const categoryByProductId = new Map(productsWithCategories.map((product) => [
+      product._id.toString(),
+      product.category_id?.name || 'Tanpa kategori'
+    ]));
 
     const purchaseById = new Map(
       purchases.map((purchase) => [purchase._id.toString(), purchase])
@@ -172,11 +188,14 @@ class InventoryService {
 
     const products = new Map();
     const getProduct = (id, name, unit) => {
-      const key = id?.toString() || `name:${name || 'unknown'}`;
+      const productId = id?._id || id;
+      const productKey = productId?.toString();
+      const key = productKey || `name:${name || 'unknown'}`;
       if (!products.has(key)) {
         products.set(key, {
-          product_id: id || null,
+          product_id: productId || null,
           product_name: name || 'Produk tidak diketahui',
+          category: categoryByProductId.get(productKey) || 'Tanpa kategori',
           unit_name: unit || '',
           po_quantity: 0,
           po_amount: 0,

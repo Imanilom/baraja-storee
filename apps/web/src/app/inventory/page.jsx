@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
@@ -102,6 +102,7 @@ async function readStockOpnameWorkbook(file) {
 export default function InventoryPage() {
   const [date, setDate] = useState(() => formatDateInput(new Date()));
   const [period, setPeriod] = useState('daily');
+  const [productCategoryFilter, setProductCategoryFilter] = useState('all');
   const [report, setReport] = useState({ totals: {}, items: [], overheads: [] });
   const [coffeeInventory, setCoffeeInventory] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -118,6 +119,40 @@ export default function InventoryPage() {
   const [opnameFileName, setOpnameFileName] = useState('');
   const [opnameImporting, setOpnameImporting] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
+
+  const productCategories = useMemo(() => {
+    const categories = new Set((report.items || []).map((item) => item.category || 'Tanpa kategori'));
+    if (productCategoryFilter !== 'all') categories.add(productCategoryFilter);
+    return [...categories].sort((a, b) => a.localeCompare(b, 'id-ID'));
+  }, [report.items, productCategoryFilter]);
+  const filteredItems = useMemo(() => productCategoryFilter === 'all'
+    ? report.items || []
+    : (report.items || []).filter((item) =>
+      (item.category || 'Tanpa kategori') === productCategoryFilter
+    ), [report.items, productCategoryFilter]);
+  const filteredItemTotals = useMemo(() => filteredItems.reduce((totals, item) => ({
+    poAmount: totals.poAmount + (Number(item.po_amount) || 0),
+    debtAmount: totals.debtAmount + (Number(item.debt_amount) || 0),
+    billedAmount: totals.billedAmount + (Number(item.billed_amount) || 0),
+    receivedProducts: totals.receivedProducts + (Number(item.received_quantity) > 0 ? 1 : 0),
+    wasteCost: totals.wasteCost + (Number(item.waste_cost) || 0)
+  }), {
+    poAmount: 0,
+    debtAmount: 0,
+    billedAmount: 0,
+    receivedProducts: 0,
+    wasteCost: 0
+  }), [filteredItems]);
+  const summaryTotals = productCategoryFilter === 'all'
+    ? report.totals
+    : {
+        ...report.totals,
+        po_amount: filteredItemTotals.poAmount,
+        debt_amount: filteredItemTotals.debtAmount,
+        billed_amount: filteredItemTotals.billedAmount,
+        difference_amount: filteredItemTotals.poAmount - filteredItemTotals.billedAmount,
+        waste_cost: filteredItemTotals.wasteCost
+      };
 
   useEffect(() => { setCurrentUser(getStoredUser()); }, []);
 
@@ -363,12 +398,12 @@ export default function InventoryPage() {
   );
 
   const summaryCards = [
-    { title: 'Nilai PO / Pembelian', value: money(report.totals.po_amount), detail: 'Termasuk bagian dibayar dan hutang', icon: ShoppingCart, color: 'text-blue-700', style: 'border-blue-200' },
-    { title: 'Nilai Tagihan', value: money(report.totals.billed_amount), detail: 'Invoice aktif yang cocok dengan pembelian tanggal terpilih', icon: ReceiptText, color: 'text-amber-700', style: 'border-amber-200' },
-    { title: 'Hutang', value: money(report.totals.debt_amount), detail: 'Sisa belum dibayar; sudah termasuk nilai pembelian', icon: ReceiptText, color: 'text-orange-700', style: 'border-orange-200' },
-    { title: 'Selisih Pembelian - Tagihan', value: money(report.totals.difference_amount), detail: 'Rp 0 berarti nilai pembelian dan tagihan cocok', icon: ReceiptText, color: Math.abs(Number(report.totals.difference_amount) || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700', style: Math.abs(Number(report.totals.difference_amount) || 0) < 0.01 ? 'border-emerald-200' : 'border-rose-200' },
-    { title: 'Produk Diterima', value: `${report.items.filter((item) => item.received_quantity > 0).length}`, detail: 'Kuantitas diterima ada di tabel per produk', icon: PackageCheck, color: 'text-emerald-700', style: 'border-emerald-200' },
-    { title: 'Nilai Waste', value: money(report.totals.waste_cost), detail: 'Jejak jumlah, harga, dan alasan tercatat', icon: Trash2, color: 'text-rose-700', style: 'border-rose-200' },
+    { title: 'Nilai PO / Pembelian', value: money(summaryTotals.po_amount), detail: 'Termasuk bagian dibayar dan hutang', icon: ShoppingCart, color: 'text-blue-700', style: 'border-blue-200' },
+    { title: 'Nilai Tagihan', value: money(summaryTotals.billed_amount), detail: 'Invoice aktif yang cocok dengan pembelian tanggal terpilih', icon: ReceiptText, color: 'text-amber-700', style: 'border-amber-200' },
+    { title: 'Hutang', value: money(summaryTotals.debt_amount), detail: 'Sisa belum dibayar; sudah termasuk nilai pembelian', icon: ReceiptText, color: 'text-orange-700', style: 'border-orange-200' },
+    { title: 'Selisih Pembelian - Tagihan', value: money(summaryTotals.difference_amount), detail: 'Rp 0 berarti nilai pembelian dan tagihan cocok', icon: ReceiptText, color: Math.abs(Number(summaryTotals.difference_amount) || 0) < 0.01 ? 'text-emerald-700' : 'text-rose-700', style: Math.abs(Number(summaryTotals.difference_amount) || 0) < 0.01 ? 'border-emerald-200' : 'border-rose-200' },
+    { title: 'Produk Diterima', value: `${productCategoryFilter === 'all' ? report.items.filter((item) => item.received_quantity > 0).length : filteredItemTotals.receivedProducts}`, detail: 'Kuantitas diterima ada di tabel per produk', icon: PackageCheck, color: 'text-emerald-700', style: 'border-emerald-200' },
+    { title: 'Nilai Waste', value: money(summaryTotals.waste_cost), detail: 'Jejak jumlah, harga, dan alasan tercatat', icon: Trash2, color: 'text-rose-700', style: 'border-rose-200' },
     { title: 'Nilai Overhead', value: money(report.totals.overhead_amount), detail: `${money(report.totals.overhead_paid_amount)} dibayar · ${money(report.totals.overhead_debt_amount)} masih hutang`, icon: Wallet, color: 'text-violet-700', style: 'border-violet-200' }
   ];
 
@@ -617,14 +652,32 @@ export default function InventoryPage() {
         </section>
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
             <div>
               <h2 className="text-sm font-bold text-slate-800">Rincian per Produk</h2>
               <p className="mt-0.5 text-[10px] text-slate-500">Kuantitas PO, diterima, tagihan, dan waste dibandingkan tanpa menggabungkan satuan yang berbeda.</p>
             </div>
-            <span className="text-xs font-semibold text-slate-500">{report.items?.length || 0} produk</span>
+            <div className="flex items-center gap-2">
+              <label htmlFor="inventory-product-category" className="text-xs font-semibold text-slate-600">
+                Kategori
+              </label>
+              <select
+                id="inventory-product-category"
+                value={productCategoryFilter}
+                onChange={(event) => setProductCategoryFilter(event.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+              >
+                <option value="all">Semua kategori</option>
+                {productCategories.map((category) => (
+                  <option key={category} value={category}>{category}</option>
+                ))}
+              </select>
+              <span className="text-xs font-semibold text-slate-500">
+                {filteredItems.length}/{report.items?.length || 0} produk
+              </span>
+            </div>
           </div>
-          {loading ? <p className="p-6 text-sm text-slate-500">Memuat rekonsiliasi...</p> : report.items?.length ? (
+          {loading ? <p className="p-6 text-sm text-slate-500">Memuat rekonsiliasi...</p> : filteredItems.length ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1100px] text-left text-xs">
                 <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
@@ -639,7 +692,7 @@ export default function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {report.items.map((item) => (
+                  {filteredItems.map((item) => (
                     <tr key={item.product_id || item.product_name} className="align-top">
                       <td className="px-4 py-3 font-bold text-slate-800">{item.product_name}</td>
                       <td className="px-4 py-3 text-slate-700">
@@ -678,7 +731,11 @@ export default function InventoryPage() {
               </table>
             </div>
           ) : (
-            <p className="p-6 text-sm text-slate-500">Belum ada peristiwa pembelian, penerimaan, tagihan, atau waste pada periode ini.</p>
+            <p className="p-6 text-sm text-slate-500">
+              {report.items?.length
+                ? 'Tidak ada produk pada kategori ini dalam periode terpilih.'
+                : 'Belum ada peristiwa pembelian, penerimaan, tagihan, atau waste pada periode ini.'}
+            </p>
           )}
         </section>
 
