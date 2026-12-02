@@ -811,7 +811,7 @@ export default function ProductsPage() {
                           </span>
                         </div>
                         <p className="mt-1 text-[10px] text-slate-500">
-                          Contoh: 1 kg yang dibeli = 1.000 gram stok, isi 1000.
+                          Isi jumlah satuan stok per satu satuan beli. Contoh: 1 bungkus = 250 gram; 5 bungkus menjadi 1.250 gram.
                         </p>
                       </div>
                     )}

@@ -128,7 +128,7 @@ export default function IngredientConversionsPage() {
             </h1>
             <p className="mt-1 max-w-3xl text-xs text-slate-500">
               Hubungkan produk pembelian Store dengan bahan Amphitheater dan tentukan jumlah satuan Amphitheater untuk setiap satu satuan Store.
-              Contoh: 1 kg di Store = 1.000 gram di Amphitheater.
+              Isi berat/isi untuk satu satuan pembelian. Contoh: 1 bungkus almond = 250 gram; penerimaan 5 bungkus menambah 5 × 250 = 1.250 gram stok.
             </p>
           </div>
           <button
