@@ -56,22 +56,23 @@ function SearchableSelect({
         }}
         disabled={disabled}
         placeholder={selected?.label || placeholder}
-        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 pr-8 text-xs outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
+        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 pr-16 text-xs outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100"
       />
-      {value && !open && !disabled && (
+      {value && !disabled && (
         <button
           type="button"
           aria-label={`Batalkan pilihan ${ariaLabel}`}
-          title="Batalkan pilihan"
+          title="Hapus pilihan bahan"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             onChange('');
             setQuery('');
             setOpen(false);
           }}
-          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-rose-600"
+          className="absolute right-2 top-1/2 z-10 inline-flex -translate-y-1/2 items-center gap-1 rounded border border-rose-200 bg-white px-1.5 py-1 text-[10px] font-semibold text-rose-600 hover:bg-rose-50"
         >
           <X className="h-3.5 w-3.5" />
+          Hapus
         </button>
       )}
       {open && !disabled && (
