@@ -614,17 +614,16 @@ export default function RecipesPage() {
                       />
                       Bahan utama
                     </label>
-                    {ingredients.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Hapus bahan resep ${index + 1}`}
-                        onClick={() => setIngredients((previous) => previous.filter((_, itemIndex) => itemIndex !== index))}
-                        disabled={saving}
-                        className="justify-self-end text-rose-600 hover:text-rose-800 sm:col-start-5"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      aria-label={`Hapus bahan resep ${index + 1}`}
+                      title="Hapus bahan resep"
+                      onClick={() => setIngredients((previous) => previous.filter((_, itemIndex) => itemIndex !== index))}
+                      disabled={saving}
+                      className="justify-self-end text-rose-600 hover:text-rose-800 sm:col-start-5"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 );
               })}
