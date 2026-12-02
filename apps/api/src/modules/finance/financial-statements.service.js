@@ -792,7 +792,7 @@ class FinancialStatementsService {
       },
       notes: [
         'Laporan menggunakan basis akrual untuk pembelian, utang, overhead, dan penjualan yang terhubung.',
-        'HPP diambil dari resep Amphitheater dan harga pembelian terverifikasi yang digunakan laporan Store.',
+        'HPP dihitung dari resep Amphitheater, seluruh penjualan POS selesai, dan rata-rata tertimbang pembelian terverifikasi sampai tanggal akhir laporan. Saldo awal per bahan belum masuk rata-rata karena lapisan stok awal per produk belum tersedia.',
         'Saldo persediaan dihitung dari saldo awal, pembelian terverifikasi, dan HPP; koreksi stok fisik perlu dicatat sebagai jurnal penyesuaian.',
         'Aset tetap, penyusutan, piutang, pinjaman, prive, dan transaksi di luar sumber terintegrasi harus dimasukkan pada saldo awal atau jurnal penyesuaian.',
         'Laporan ini disusun dalam format SAK EMKM dan tetap memerlukan pemeriksaan serta persetujuan akuntan.'

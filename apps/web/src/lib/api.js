@@ -109,6 +109,33 @@ async function downloadAuthenticatedFile(endpoint, filename) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+async function downloadAuthenticatedPostFile(endpoint, payload, filename) {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || error?.error || `Request failed with status ${response.status}`);
+  }
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const api = {
   // Auth & Profile
   login: (email, password) =>
@@ -140,6 +167,13 @@ export const api = {
   getWasteRecords: (params = '') => fetchApi(`/waste${params}`),
   getDailyInventoryReconciliation: (params) =>
     fetchApi(`/inventory/daily?${params}`),
+  importStockOpname: (data) =>
+    fetchApi('/inventory/stock-opname/import', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  exportStockOpname: (data, filename) =>
+    downloadAuthenticatedPostFile('/inventory/stock-opname/export', data, filename),
   getCoffeeInventory: () => fetchApi('/integration/coffee/inventory'),
   adjustCoffeeIngredientStock: (productId, data) =>
     fetchApi(`/integration/coffee/ingredients/${encodeURIComponent(productId)}/stock`, {

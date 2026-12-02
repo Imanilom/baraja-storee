@@ -38,7 +38,7 @@ export default function LabaRugiPage() {
         period
       });
       if (operatingExpense !== '') query.set('operating_expense', operatingExpense);
-      if (period === 'daily' || period === 'weekly') {
+      if (period === 'daily' || period === 'weekly' || period === 'monthly') {
         const range = getDateRange(selectedDate, period);
         query.set('startDate', range.startDate);
         query.set('endDate', range.endDate);
@@ -115,14 +115,20 @@ export default function LabaRugiPage() {
               <option value="yearly">Tahunan</option>
             </select>
 
-            {(period === 'daily' || period === 'weekly') && (
+            {(period === 'daily' || period === 'weekly' || period === 'monthly') && (
               <>
                 <input
-                  type="date"
-                  aria-label={period === 'daily' ? 'Pilih tanggal laporan' : 'Pilih tanggal dalam minggu laporan'}
-                  value={selectedDate}
+                  type={period === 'monthly' ? 'month' : 'date'}
+                  aria-label={period === 'daily'
+                    ? 'Pilih tanggal laporan'
+                    : period === 'weekly'
+                      ? 'Pilih tanggal dalam minggu laporan'
+                      : 'Pilih bulan laporan'}
+                  value={period === 'monthly' ? selectedDate.slice(0, 7) : selectedDate}
                   onChange={(e) => {
-                    if (e.target.value) setSelectedDate(e.target.value);
+                    if (e.target.value) {
+                      setSelectedDate(period === 'monthly' ? `${e.target.value}-01` : e.target.value);
+                    }
                   }}
                   className="text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
@@ -196,7 +202,7 @@ export default function LabaRugiPage() {
             </div>
             <p className="text-[10px] text-slate-500 font-medium">
               {summary.cogs_complete
-                ? 'Resep × harga aktual pembelian terakhir'
+                ? 'Resep × rata-rata tertimbang seluruh pembelian terverifikasi'
                 : `Belum lengkap; terhitung sementara ${money(summary.known_cogs)}`}
             </p>
           </div>
@@ -311,7 +317,7 @@ export default function LabaRugiPage() {
               <div>
                 <h3 className="font-bold text-sm text-slate-800">HPP produk terjual</h3>
                 <p className="mt-1 text-[10px] text-slate-500">
-                  Resep Amphitheater × harga aktual pembelian terakhir di Store.
+                  Resep Amphitheater × rata-rata tertimbang pembelian terverifikasi sampai akhir periode. Saldo awal per bahan belum termasuk.
                 </p>
               </div>
               <Building className="w-4 h-4 text-teal-600" />
@@ -340,8 +346,8 @@ export default function LabaRugiPage() {
                             <th className="px-2 py-2">Bahan</th>
                             <th className="px-2 py-2">Resep / porsi</th>
                             <th className="px-2 py-2">Total pemakaian</th>
-                            <th className="px-2 py-2">Harga beli terakhir</th>
-                            <th className="px-2 py-2">Sumber harga</th>
+                            <th className="px-2 py-2">Biaya rata-rata tertimbang</th>
+                            <th className="px-2 py-2">Transaksi pembelian</th>
                             <th className="px-2 py-2">HPP / porsi</th>
                             <th className="px-2 py-2">Total HPP bahan</th>
                           </tr>
@@ -360,19 +366,24 @@ export default function LabaRugiPage() {
                                 {ingredient.quantity_for_sold} {ingredient.recipe_unit}
                               </td>
                               <td className="px-2 py-2 whitespace-nowrap">
-                                {money(ingredient.latest_purchase_unit_price)} / {ingredient.purchase_unit}
+                                {money(ingredient.weighted_average_purchase_unit_price)} / {ingredient.purchase_unit}
                                 {ingredient.purchase_to_stock_conversion_factor !== 1 && (
                                   <span className="block text-slate-400">
                                     1 {ingredient.purchase_unit} = {ingredient.purchase_to_stock_conversion_factor} {ingredient.stock_unit}
                                   </span>
                                 )}
+                                <span className="block text-slate-400">
+                                  {Number(ingredient.verified_purchase_count || 0).toLocaleString('id-ID')} transaksi ·
+                                  {' '}{Number(ingredient.total_purchase_quantity || 0).toLocaleString('id-ID')} {ingredient.purchase_unit}
+                                </span>
                               </td>
                               <td className="px-2 py-2">
-                                <span>{ingredient.latest_supplier_name || 'Supplier tidak tercatat'}</span>
+                                <span>Semua pembelian terverifikasi</span>
                                 <span className="block text-slate-400">
+                                  Terakhir: {ingredient.latest_supplier_name || 'supplier tidak tercatat'}
                                   {ingredient.latest_purchase_date
-                                    ? new Date(ingredient.latest_purchase_date).toLocaleDateString('id-ID')
-                                    : 'Tanggal tidak tercatat'}
+                                    ? ` · ${new Date(ingredient.latest_purchase_date).toLocaleDateString('id-ID')}`
+                                    : ''}
                                   {ingredient.latest_purchase_number ? ` · ${ingredient.latest_purchase_number}` : ''}
                                 </span>
                               </td>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
+import { getDateRange } from '../../lib/date-range';
 import { AlertTriangle, BookOpenCheck, CalendarDays, RefreshCw, Save } from 'lucide-react';
 
 const reportRoles = ['admin', 'accounting', 'management'];
@@ -28,6 +29,8 @@ export default function FinancialStatementsPage() {
   const [openingBalance, setOpeningBalance] = useState(null);
   const [openingDate, setOpeningDate] = useState('');
   const [openingAmounts, setOpeningAmounts] = useState({});
+  const [periodMode, setPeriodMode] = useState('custom');
+  const [selectedPeriodDate, setSelectedPeriodDate] = useState(today);
   const [startDate, setStartDate] = useState(`${today.slice(0, 4)}-01-01`);
   const [endDate, setEndDate] = useState(today);
   const [report, setReport] = useState(null);
@@ -47,6 +50,23 @@ export default function FinancialStatementsPage() {
   const [notice, setNotice] = useState('');
 
   const canManage = reportRoles.includes(String(currentUser?.role || '').toLowerCase());
+
+  const applyPeriodRange = (mode, dateValue) => {
+    const range = getDateRange(dateValue, mode);
+    const minimumDate = dateOnly(openingBalance?.entry_date);
+    setStartDate(minimumDate && range.startDate < minimumDate ? minimumDate : range.startDate);
+    setEndDate(range.endDate < minimumDate ? minimumDate : range.endDate);
+  };
+
+  const changePeriodMode = (mode) => {
+    setPeriodMode(mode);
+    if (mode !== 'custom') applyPeriodRange(mode, selectedPeriodDate);
+  };
+
+  const changePeriodDate = (dateValue, mode = periodMode) => {
+    setSelectedPeriodDate(dateValue);
+    if (mode !== 'custom') applyPeriodRange(mode, dateValue);
+  };
 
   const loadOpeningBalances = useCallback(async () => {
     setLoadingOpening(true);
@@ -348,28 +368,77 @@ export default function FinancialStatementsPage() {
             <section className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
               <label className="space-y-1">
                 <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                  Awal periode
+                  Periode laporan
                 </span>
-                <input
-                  type="date"
-                  value={startDate}
-                  min={dateOnly(openingBalance.entry_date)}
-                  onChange={(event) => setStartDate(event.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                />
+                <select
+                  value={periodMode}
+                  onChange={(event) => changePeriodMode(event.target.value)}
+                  className="block rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                >
+                  <option value="monthly">Bulanan</option>
+                  <option value="weekly">Mingguan</option>
+                  <option value="custom">Rentang tanggal</option>
+                </select>
               </label>
-              <label className="space-y-1">
-                <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                  Tanggal posisi keuangan
-                </span>
-                <input
-                  type="date"
-                  value={endDate}
-                  min={dateOnly(openingBalance.entry_date)}
-                  onChange={(event) => setEndDate(event.target.value)}
-                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                />
-              </label>
+              {periodMode === 'custom' ? (
+                <>
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Awal periode
+                    </span>
+                    <input
+                      type="date"
+                      value={startDate}
+                      min={dateOnly(openingBalance.entry_date)}
+                      onChange={(event) => {
+                        setPeriodMode('custom');
+                        setStartDate(event.target.value);
+                      }}
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      Tanggal posisi keuangan
+                    </span>
+                    <input
+                      type="date"
+                      value={endDate}
+                      min={dateOnly(openingBalance.entry_date)}
+                      onChange={(event) => {
+                        setPeriodMode('custom');
+                        setEndDate(event.target.value);
+                      }}
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="space-y-1">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                      {periodMode === 'monthly' ? 'Pilih bulan' : 'Pilih tanggal dalam minggu'}
+                    </span>
+                    <input
+                      type={periodMode === 'monthly' ? 'month' : 'date'}
+                      value={periodMode === 'monthly' ? selectedPeriodDate.slice(0, 7) : selectedPeriodDate}
+                      min={periodMode === 'monthly'
+                        ? dateOnly(openingBalance.entry_date).slice(0, 7)
+                        : dateOnly(openingBalance.entry_date)}
+                      onChange={(event) => {
+                        if (!event.target.value) return;
+                        changePeriodDate(
+                          periodMode === 'monthly' ? `${event.target.value}-01` : event.target.value
+                        );
+                      }}
+                      className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    />
+                  </label>
+                  <p className="pb-2 text-[11px] text-slate-500">
+                    Rentang: {startDate} – {endDate}
+                  </p>
+                </>
+              )}
               <button
                 type="button"
                 onClick={loadReport}

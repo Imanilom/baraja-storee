@@ -123,19 +123,21 @@ const run = async () => {
       }
     });
     assert.strictEqual(result.complete, true);
-    assert.strictEqual(result.total_cogs, 22500);
-    assert.strictEqual(result.product_breakdown[0].unit_hpp, 7500);
+    assert.strictEqual(result.total_cogs, 17500);
+    assert.strictEqual(result.product_breakdown[0].unit_hpp, 5833.33);
     assert.strictEqual(
-      result.product_breakdown[0].ingredients[0].latest_purchase_unit_price,
-      15000
+      result.product_breakdown[0].ingredients[0].weighted_average_purchase_unit_price,
+      11666.67
     );
+    assert.strictEqual(result.product_breakdown[0].ingredients[0].verified_purchase_count, 2);
+    assert.strictEqual(result.product_breakdown[0].ingredients[0].total_purchase_quantity, 3);
     assert.strictEqual(result.product_breakdown[0].ingredients[0].purchase_unit, 'Gram');
     assert.strictEqual(result.product_breakdown[0].ingredients[0].latest_supplier_name, supplier.name);
     assert.strictEqual(result.product_breakdown[0].ingredients[0].latest_purchase_number, 'HPP-TEST-2');
     assert.strictEqual(result.product_breakdown[0].ingredients[0].quantity_for_sold, 1.5);
-    assert.strictEqual(result.product_breakdown[0].ingredients[0].total_cost, 22500);
-    assert.strictEqual(result.product_breakdown[0].gross_profit, 52500);
-    assert.strictEqual(result.product_breakdown[0].gross_margin_percentage, 70);
+    assert.strictEqual(result.product_breakdown[0].ingredients[0].total_cost, 17500);
+    assert.strictEqual(result.product_breakdown[0].gross_profit, 57500);
+    assert.strictEqual(result.product_breakdown[0].gross_margin_percentage, 76.67);
 
     const mappedResult = await calculateProductHpp({
       end: new Date('2026-11-30T23:59:59.999Z'),
@@ -219,7 +221,7 @@ const run = async () => {
         }]
       }
     });
-    assert.strictEqual(optionHpp.total_cogs, 25500);
+    assert.strictEqual(optionHpp.total_cogs, 19833.33);
     assert.strictEqual(optionHpp.product_breakdown[0].ingredients.length, 3);
 
     const invalidUnit = await calculateProductHpp({

@@ -26,7 +26,7 @@ const selectedRecipeIngredients = (recipe, sale) => {
   return ingredients;
 };
 
-async function getLatestPurchaseCosts(asOfDate) {
+async function getWeightedAveragePurchaseCosts(asOfDate) {
   const purchases = await Purchase.find({
     status: 'verified',
     purchased_at: { $lte: asOfDate }
@@ -47,44 +47,87 @@ async function getLatestPurchaseCosts(asOfDate) {
   const purchaseById = new Map(
     purchases.map((purchase) => [String(purchase._id), purchase])
   );
-  purchaseItems.sort((left, right) => {
-    const purchaseDateDifference =
-      new Date(purchaseById.get(String(right.purchase_id))?.purchased_at) -
-      new Date(purchaseById.get(String(left.purchase_id))?.purchased_at);
-    if (purchaseDateDifference !== 0) return purchaseDateDifference;
-    return new Date(right.createdAt || 0) - new Date(left.createdAt || 0);
-  });
-  const latestCostsByStoreProductId = new Map();
-  const latestCostsBySku = new Map();
+  const costMaps = {
+    byStoreProductId: new Map(),
+    bySku: new Map()
+  };
+  const addPurchaseCost = (map, key, item, purchase) => {
+    if (!key) return;
+    const quantity = Number(item.actual_qty);
+    const unitPrice = Number(item.actual_unit_price);
+    const unitName = String(item.unit_name || '').trim();
+    const existing = map.get(key) || {
+      totalCost: 0,
+      totalQuantity: 0,
+      purchaseIds: new Set(),
+      unitName: '',
+      purchaseUnit: '',
+      unitsConsistent: true,
+      hasInvalidPurchase: false,
+      latestPurchase: null
+    };
+    if (!Number.isFinite(quantity) || quantity < 0 ||
+        !Number.isFinite(unitPrice) || unitPrice < 0 || !unitName) {
+      existing.hasInvalidPurchase = true;
+    } else if (quantity > 0) {
+      const normalizedUnit = normalize(unitName);
+      if (existing.unitName && existing.unitName !== normalizedUnit) {
+        existing.unitsConsistent = false;
+      } else {
+        existing.unitName = normalizedUnit;
+        if (!existing.purchaseUnit) existing.purchaseUnit = unitName;
+      }
+      existing.totalQuantity += quantity;
+      existing.totalCost += quantity * unitPrice;
+      existing.purchaseIds.add(String(item.purchase_id));
+    }
+
+    const purchasedAt = purchase?.purchased_at || null;
+    if (!existing.latestPurchase ||
+        new Date(purchasedAt) > new Date(existing.latestPurchase.purchasedAt)) {
+      existing.latestPurchase = {
+        purchasedAt,
+        purchaseNumber: purchase?.purchase_number || '',
+        supplierName: purchase?.supplier_id?.name || ''
+      };
+    }
+    map.set(key, existing);
+  };
+
   for (const item of purchaseItems) {
     const sku = normalize(item.product_id?.sku);
     const storeProductId = item.product_id?._id?.toString();
-    if ((!sku || latestCostsBySku.has(sku)) &&
-        (!storeProductId || latestCostsByStoreProductId.has(storeProductId))) continue;
-    const quantity = Number(item.actual_qty);
-    const unitPrice = Number(item.actual_unit_price);
     const purchase = purchaseById.get(String(item.purchase_id));
-    const cost = {
-      unitPrice,
-      unitName: normalize(item.unit_name),
-      purchaseUnit: item.unit_name,
-      purchaseQuantity: quantity,
-      purchasedAt: purchase?.purchased_at || null,
-      purchaseNumber: purchase?.purchase_number || '',
-      supplierName: purchase?.supplier_id?.name || '',
-      available: Number.isFinite(quantity) && quantity > 0 &&
-        Number.isFinite(unitPrice) && unitPrice >= 0
-    };
-    if (sku && !latestCostsBySku.has(sku)) latestCostsBySku.set(sku, cost);
-    if (storeProductId && !latestCostsByStoreProductId.has(storeProductId)) {
-      latestCostsByStoreProductId.set(storeProductId, cost);
-    }
+    addPurchaseCost(costMaps.bySku, sku, item, purchase);
+    addPurchaseCost(costMaps.byStoreProductId, storeProductId, item, purchase);
   }
-  return { latestCostsByStoreProductId, latestCostsBySku };
+
+  const finalizeCostMap = (map) => new Map([...map.entries()].map(([key, cost]) => [
+    key,
+    {
+      unitPrice: cost.totalQuantity > 0 ? cost.totalCost / cost.totalQuantity : 0,
+      unitName: cost.unitName,
+      purchaseUnit: cost.purchaseUnit,
+      purchaseQuantity: cost.totalQuantity,
+      purchaseCount: cost.purchaseIds.size,
+      purchasedAt: cost.latestPurchase?.purchasedAt || null,
+      purchaseNumber: cost.latestPurchase?.purchaseNumber || '',
+      supplierName: cost.latestPurchase?.supplierName || '',
+      available: cost.totalQuantity > 0 &&
+        cost.unitsConsistent &&
+        !cost.hasInvalidPurchase
+    }
+  ]));
+
+  return {
+    weightedCostsByStoreProductId: finalizeCostMap(costMaps.byStoreProductId),
+    weightedCostsBySku: finalizeCostMap(costMaps.bySku)
+  };
 }
 
 async function calculateProductHpp({ sales, recipesData, end }) {
-  const { latestCostsByStoreProductId, latestCostsBySku } = await getLatestPurchaseCosts(end);
+  const { weightedCostsByStoreProductId, weightedCostsBySku } =
+    await getWeightedAveragePurchaseCosts(end);
   const recipesByMenuId = new Map(
     (recipesData.recipes || []).map((recipe) => [
       String(recipe.menuItemId?._id || recipe.menuItemId),
@@ -116,8 +159,8 @@ async function calculateProductHpp({ sales, recipesData, end }) {
       const sku = normalize(product?.sku);
       const storeProductId = String(product?.store_product_id || '');
       const cost = storeProductId
-        ? latestCostsByStoreProductId.get(storeProductId)
-        : latestCostsBySku.get(sku);
+        ? weightedCostsByStoreProductId.get(storeProductId)
+        : weightedCostsBySku.get(sku);
       const recipeUnit = normalize(product?.recipe_unit ?? product?.recipeUnit);
       const stockUnit = normalize(product?.unit);
       const storeUnit = normalize(product?.store_unit_name);
@@ -154,11 +197,12 @@ async function calculateProductHpp({ sales, recipesData, end }) {
         purchase_unit: cost.purchaseUnit,
         purchase_to_stock_conversion_factor: purchaseToStockFactor,
         stock_unit: product?.unit,
-        latest_purchase_quantity: cost.purchaseQuantity,
+        total_purchase_quantity: cost.purchaseQuantity,
+        verified_purchase_count: cost.purchaseCount,
+        weighted_average_purchase_unit_price: money(cost.unitPrice),
         latest_purchase_date: cost.purchasedAt,
         latest_purchase_number: cost.purchaseNumber,
         latest_supplier_name: cost.supplierName,
-        latest_purchase_unit_price: money(cost.unitPrice),
         cost_per_sale: money(ingredientUnitCost),
         quantity_for_sold: recipeQuantity * quantitySold,
         total_cost: money(ingredientUnitCost * quantitySold)

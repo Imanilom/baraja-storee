@@ -12,3 +12,14 @@ test('weekly date range runs Saturday through Friday', () => {
     endDate: '2026-11-27'
   });
 });
+
+test('monthly date range covers the full selected month, including leap day months', () => {
+  assert.deepEqual(getDateRange('2024-02-15', 'monthly'), {
+    startDate: '2024-02-01',
+    endDate: '2024-02-29'
+  });
+  assert.deepEqual(getDateRange('2026-12-01', 'monthly'), {
+    startDate: '2026-12-01',
+    endDate: '2026-12-31'
+  });
+});

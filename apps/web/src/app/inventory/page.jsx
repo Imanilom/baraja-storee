@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
-import { CalendarDays, PackageCheck, ReceiptText, ShoppingCart, Trash2, RefreshCw, Wallet, ClipboardCheck } from 'lucide-react';
+import { CalendarDays, PackageCheck, ReceiptText, ShoppingCart, Trash2, RefreshCw, Wallet, ClipboardCheck, Upload, Download, FileSpreadsheet } from 'lucide-react';
 
 const reconciliationParams = (date, period) => {
   const { startDate, endDate } = getDateRange(date, period);
@@ -24,6 +24,80 @@ const eventLabels = {
   debt_payment: 'Bayar hutang',
   waste: 'Waste'
 };
+const normalizedHeader = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLocaleLowerCase('id-ID');
+const excelText = (value) => value === null || value === undefined ? '' : String(value).trim();
+const excelNumber = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const parsed = Number(String(value).replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+async function readStockOpnameWorkbook(file) {
+  const { default: readXlsxFile } = await import('read-excel-file/browser');
+  const workbookSheets = await readXlsxFile(file);
+  const sheets = [];
+  let totalRows = 0;
+
+  for (const { sheet: sheetName, data: rawRows } of workbookSheets) {
+    const headerIndex = rawRows.findIndex((row) => {
+      const headers = row.map(normalizedHeader);
+      return headers.some((value) => value === 'item') &&
+        headers.some((value) => value.includes('stok akhir')) &&
+        headers.some((value) => value === 'satuan') &&
+        headers.some((value) => value.includes('harga satuan'));
+    });
+    if (headerIndex < 0) continue;
+
+    const headers = rawRows[headerIndex].map(normalizedHeader);
+    const itemIndex = headers.findIndex((value) => value === 'item');
+    const numberIndex = headers.findIndex((value) => value === 'no');
+    const quantityIndex = headers.findIndex((value) => value.includes('stok akhir'));
+    const unitIndex = headers.findIndex((value) => value === 'satuan');
+    const priceIndex = headers.findIndex((value) => value.includes('harga satuan'));
+    const categoryIndex = headers.findIndex((value) => value === 'kategori');
+    let category = 'Bahan Baku';
+    const items = [];
+
+    rawRows.slice(headerIndex + 1).forEach((row) => {
+      const name = excelText(row[itemIndex]);
+      if (!name) return;
+      const sectionCell = numberIndex >= 0 ? excelText(row[numberIndex]) : '';
+      if (sectionCell && !Number.isFinite(Number(sectionCell))) category = sectionCell;
+      const quantityValue = row[quantityIndex];
+      const unit = excelText(row[unitIndex]);
+      const unitPrice = excelNumber(row[priceIndex]);
+      if ((quantityValue === null || quantityValue === undefined || quantityValue === '') &&
+          !unit && (unitPrice === null || unitPrice === undefined)) {
+        category = categoryIndex >= 0 ? (excelText(row[categoryIndex]) || category) : name;
+        return;
+      }
+
+      const actualStock = excelNumber(quantityValue);
+      items.push({
+        name,
+        actualStock,
+        unit,
+        unitPrice,
+        category: categoryIndex >= 0 ? (excelText(row[categoryIndex]) || category) : category
+      });
+    });
+    if (items.length) {
+      totalRows += items.length;
+      sheets.push({ name: sheetName, items });
+    }
+  }
+
+  if (!sheets.length) {
+    throw new Error('Tidak ditemukan sheet stock opname. Pastikan sheet memiliki kolom Item, STOK AKHIR, SATUAN, dan HARGA SATUAN.');
+  }
+  if (totalRows > 2000) throw new Error('Maksimal 2.000 baris bahan per file.');
+  return sheets;
+}
 
 export default function InventoryPage() {
   const [date, setDate] = useState(() => formatDateInput(new Date()));
@@ -39,6 +113,10 @@ export default function InventoryPage() {
   const [opnameSaving, setOpnameSaving] = useState(false);
   const [opnameError, setOpnameError] = useState('');
   const [opnameMessage, setOpnameMessage] = useState('');
+  const [opnameSheets, setOpnameSheets] = useState([]);
+  const [opnameSheetWarehouses, setOpnameSheetWarehouses] = useState({});
+  const [opnameFileName, setOpnameFileName] = useState('');
+  const [opnameImporting, setOpnameImporting] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
 
   useEffect(() => { setCurrentUser(getStoredUser()); }, []);
@@ -154,6 +232,132 @@ export default function InventoryPage() {
     }
   };
 
+  const handleOpnameFile = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setOpnameError('');
+    setOpnameMessage('');
+    setOpnameSheets([]);
+    setOpnameSheetWarehouses({});
+    if (file.size > 10 * 1024 * 1024) {
+      setOpnameError('Ukuran file maksimal 10 MB.');
+      event.target.value = '';
+      return;
+    }
+
+    try {
+      const sheets = await readStockOpnameWorkbook(file);
+      const warehouses = coffeeInventory?.warehouses || [];
+      const warehouseMapping = Object.fromEntries(sheets.map((sheet) => {
+        const sheetName = sheet.name.toLocaleLowerCase('id-ID');
+        const matchedWarehouse = warehouses.find((warehouse) => {
+          const name = warehouse.name?.toLocaleLowerCase('id-ID') || '';
+          const code = warehouse.code?.toLocaleLowerCase('id-ID') || '';
+          return sheetName.includes(name) || (code && sheetName.includes(code));
+        });
+        return [sheet.name, matchedWarehouse?.warehouse_id || warehouses[0]?.warehouse_id || ''];
+      }));
+      setOpnameSheets(sheets);
+      setOpnameSheetWarehouses(warehouseMapping);
+      setOpnameFileName(file.name);
+    } catch (fileError) {
+      setOpnameError(fileError.message || 'File Excel stock opname tidak dapat dibaca.');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  const handleImportOpname = async () => {
+    setOpnameError('');
+    setOpnameMessage('');
+    const items = opnameSheets.flatMap((sheet) => sheet.items.map((item) => ({
+      ...item,
+      sheet: sheet.name,
+      warehouseId: opnameSheetWarehouses[sheet.name],
+      department: /kitchen/i.test(sheet.name) ? 'kitchen' : /bar/i.test(sheet.name) ? 'bar' : null
+    })));
+    if (!items.length || items.some((item) => !item.warehouseId)) {
+      setOpnameError('Pilih gudang untuk setiap sheet stock opname sebelum mengimpor.');
+      return;
+    }
+
+    setOpnameImporting(true);
+    try {
+      const response = await api.importStockOpname({
+        items,
+        handledBy: currentUser?.email || currentUser?.name || 'Baraja Store'
+      });
+      const result = response.data;
+      const resultMessage = `${result.adjusted} stok diperbarui, ${result.created_store} bahan dibuat di Store, dan ${result.synced_coffee} bahan baru disinkronkan ke Baraja Coffee.`;
+      setOpnameMessage(result.errors?.length
+        ? `${resultMessage} ${result.errors.length} baris gagal diproses.`
+        : resultMessage);
+      if (result.errors?.length) {
+        setOpnameError(result.errors
+          .map((item) => `${item.sheet ? `${item.sheet}: ` : ''}${item.item} — ${item.message}`)
+          .join(' '));
+      }
+      const firstWarehouse = Object.values(opnameSheetWarehouses)[0];
+      if (firstWarehouse) setWarehouseId(firstWarehouse);
+      await load();
+    } catch (requestError) {
+      setOpnameError(requestError.message || 'Import stock opname gagal.');
+    } finally {
+      setOpnameImporting(false);
+    }
+  };
+
+  const handleExportOpname = async () => {
+    setOpnameError('');
+    setOpnameMessage('');
+    if (!coffeeInventory?.warehouses?.length) {
+      setOpnameError('Data gudang belum tersedia untuk diekspor.');
+      return;
+    }
+
+    try {
+      const productResponse = await api.getProducts();
+      if (!Array.isArray(productResponse?.data)) {
+        throw new Error('Daftar produk Store tidak valid untuk melengkapi harga ekspor.');
+      }
+      const storeProductByName = new Map(productResponse.data.map((product) => [
+        normalizedHeader(product.name),
+        product
+      ]));
+      const sheets = coffeeInventory.warehouses.map((warehouse) => ({
+        name: warehouse.name || warehouse.code || 'Gudang',
+        items: coffeeInventory.ingredients.map((ingredient) => {
+          const storeProduct = storeProductByName.get(normalizedHeader(ingredient.name));
+          const stock = ingredient.warehouses?.find(
+            (item) => item.warehouse_id === warehouse.warehouse_id
+          );
+          const input = warehouse.warehouse_id === warehouseId
+            ? actualCounts[ingredient.product_id]
+            : undefined;
+          return {
+            name: ingredient.name,
+            category: ingredient.category || storeProduct?.category_id?.name || 'Bahan Baku',
+            quantity: input === undefined || input === '' ? Number(stock?.current_stock) || 0 : Number(input),
+            unit: ingredient.unit || storeProduct?.unit_id?.name || '',
+            unitPrice: Number(
+              ingredient.unit_price ||
+              ingredient.price ||
+              ingredient.last_purchase_price ||
+              storeProduct?.last_purchase_price
+            ) || 0
+          };
+        })
+      }));
+      await api.exportStockOpname(
+        { sheets, reportDate: date },
+        `stock-opname-${date}.xlsx`
+      );
+      setOpnameMessage('File stock opname Excel berhasil diekspor.');
+    } catch (requestError) {
+      setOpnameError(requestError.message || 'Ekspor stock opname gagal.');
+    }
+  };
+
   const selectedWarehouse = coffeeInventory?.warehouses?.find(
     (warehouse) => warehouse.warehouse_id === warehouseId
   );
@@ -188,14 +392,21 @@ export default function InventoryPage() {
             >
               <option value="daily">Harian</option>
               <option value="weekly">Mingguan</option>
+              <option value="monthly">Bulanan</option>
             </select>
             <input
               id="inventory-day"
-              type="date"
-              aria-label={period === 'daily' ? 'Pilih tanggal rekonsiliasi' : 'Pilih tanggal dalam minggu rekonsiliasi'}
-              value={date}
+              type={period === 'monthly' ? 'month' : 'date'}
+              aria-label={period === 'daily'
+                ? 'Pilih tanggal rekonsiliasi'
+                : period === 'weekly'
+                  ? 'Pilih tanggal dalam minggu rekonsiliasi'
+                  : 'Pilih bulan rekonsiliasi'}
+              value={period === 'monthly' ? date.slice(0, 7) : date}
               onChange={(event) => {
-                if (event.target.value) setDate(event.target.value);
+                if (event.target.value) {
+                  setDate(period === 'monthly' ? `${event.target.value}-01` : event.target.value);
+                }
               }}
               className="rounded-lg border border-slate-200 bg-white p-2 text-xs"
             />
@@ -233,6 +444,26 @@ export default function InventoryPage() {
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                <Upload className="h-3.5 w-3.5" />
+                {opnameFileName ? 'Ganti Excel' : 'Import Excel'}
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  aria-label="Import stock opname dari Excel"
+                  onChange={handleOpnameFile}
+                  disabled={!canManageStock || opnameImporting}
+                  className="sr-only"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleExportOpname}
+                disabled={!canManageStock || coffeeInventoryLoading || !coffeeInventory?.warehouses?.length}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" /> Ekspor Excel
+              </button>
               <label htmlFor="opname-warehouse" className="text-xs font-semibold text-slate-600">Gudang opname</label>
               <select
                 id="opname-warehouse"
@@ -267,6 +498,53 @@ export default function InventoryPage() {
           </div>
           {opnameError && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">{opnameError}</p>}
           {opnameMessage && <p role="status" className="border-b border-emerald-100 bg-emerald-50 px-4 py-2 text-xs text-emerald-700">{opnameMessage}</p>}
+          {opnameSheets.length > 0 && (
+            <div className="space-y-3 border-b border-slate-100 bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+                  {opnameFileName} · {opnameSheets.reduce((sum, sheet) => sum + sheet.items.length, 0)} bahan dari {opnameSheets.length} sheet
+                </div>
+                <button
+                  type="button"
+                  onClick={handleImportOpname}
+                  disabled={!canManageStock || opnameImporting || coffeeInventoryLoading}
+                  className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {opnameImporting ? 'Mengimpor...' : 'Import & Sinkronkan Stok'}
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-600">
+                Bahan yang belum ada akan dibuat di katalog Store lalu disinkronkan ke Baraja Coffee. Baris dengan stok kosong tetap menambahkan/mencocokkan bahan tanpa mengubah jumlah stok.
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {opnameSheets.map((sheet) => (
+                  <label key={sheet.name} className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold text-slate-800">{sheet.name}</span>
+                      <span className="text-[10px] text-slate-500">{sheet.items.length} bahan</span>
+                    </span>
+                    <select
+                      aria-label={`Gudang untuk sheet ${sheet.name}`}
+                      value={opnameSheetWarehouses[sheet.name] || ''}
+                      onChange={(event) => setOpnameSheetWarehouses((previous) => ({
+                        ...previous,
+                        [sheet.name]: event.target.value
+                      }))}
+                      className="max-w-[52%] rounded border border-slate-200 bg-white p-1.5 text-[10px]"
+                    >
+                      <option value="">Pilih gudang</option>
+                      {(coffeeInventory?.warehouses || []).map((warehouse) => (
+                        <option key={warehouse.warehouse_id} value={warehouse.warehouse_id}>
+                          {warehouse.name} {warehouse.code ? `(${warehouse.code})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           {coffeeInventoryError ? (
             <p role="alert" className="p-4 text-sm text-rose-700">{coffeeInventoryError}</p>
           ) : coffeeInventoryLoading ? (

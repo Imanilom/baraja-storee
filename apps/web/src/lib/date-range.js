@@ -11,11 +11,21 @@ export const getDateRange = (dateValue, period) => {
   if (period === 'weekly') {
     const daysSinceSaturday = (start.getDay() + 1) % 7;
     start.setDate(start.getDate() - daysSinceSaturday);
+  } else if (period === 'monthly') {
+    start.setDate(1);
   }
 
   const end = new Date(start);
-  end.setDate(end.getDate() + (period === 'weekly' ? 7 : 1));
-  end.setMilliseconds(end.getMilliseconds() - 1);
+  if (period === 'weekly') {
+    end.setDate(end.getDate() + 7);
+    end.setMilliseconds(end.getMilliseconds() - 1);
+  } else if (period === 'monthly') {
+    end.setMonth(end.getMonth() + 1, 0);
+    end.setHours(23, 59, 59, 999);
+  } else {
+    end.setDate(end.getDate() + 1);
+    end.setMilliseconds(end.getMilliseconds() - 1);
+  }
 
   return {
     startDate: formatDateInput(start),

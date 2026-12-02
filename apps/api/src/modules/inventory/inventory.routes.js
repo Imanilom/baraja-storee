@@ -19,5 +19,29 @@ router.get(
   ),
   inventoryController.getDailyReconciliation
 );
+router.post(
+  '/stock-opname/import',
+  authorize(
+    ROLES.ADMIN,
+    ROLES.MANAGEMENT,
+    ROLES.PURCHASING,
+    ROLES.ACCOUNTING,
+    ROLES.LEADER,
+    ROLES.RECEIVER
+  ),
+  inventoryController.importStockOpname
+);
+router.post(
+  '/stock-opname/export',
+  authorize(
+    ROLES.ADMIN,
+    ROLES.MANAGEMENT,
+    ROLES.PURCHASING,
+    ROLES.ACCOUNTING,
+    ROLES.LEADER,
+    ROLES.RECEIVER
+  ),
+  inventoryController.exportStockOpname
+);
 
 module.exports = router;
