@@ -53,6 +53,8 @@ Endpoint utama dikelompokkan di bawah `/api/v1`: `auth`, `users`, `dashboard`, `
 
 Laporan historis mendukung rentang mingguan dan bulanan. Perhitungan HPP laporan memakai pembelian dan penjualan POS sesuai periode yang dipilih; ketersediaan lapisan biaya saldo awal tetap bergantung pada data sumber.
 
+Ekspor invoice mingguan dapat mengalokasikan saldo kredit yang tersedia secara manual ke invoice terpilih. Potongan dibatasi oleh nilai invoice dan saldo kredit, dicatat pada ledger, ditampilkan di PDF invoice, dan tidak dapat diubah setelah diterbitkan; sisa kredit tetap tersedia untuk periode berikutnya.
+
 ## 4. Fitur Mobile Store
 
 - Login dan profil.

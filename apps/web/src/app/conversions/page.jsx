@@ -217,9 +217,19 @@ export default function IngredientConversionsPage() {
   const saveMapping = async (product) => {
     const draft = drafts[product._id] || {};
     const sourceUnit = getUnitName(product);
+    const selectedIngredient = coffeeIngredients.find(
+      (ingredient) => ingredient.product_id === draft.amphitheaterProductId
+    );
+    const inventoryUnit = draft.inventoryUnit === '__custom__'
+      ? String(draft.customInventoryUnit || '').trim()
+      : String(draft.inventoryUnit || selectedIngredient?.unit || '').trim();
     const conversionFactor = Number(draft.conversionFactor);
     if (draft.amphitheaterProductId && !sourceUnit) {
       setError(`Satuan produk Store "${product.name}" belum diatur.`);
+      return;
+    }
+    if (draft.amphitheaterProductId && !inventoryUnit) {
+      setError('Satuan stok/resep Baraja Coffee wajib dipilih atau diisi.');
       return;
     }
     if (draft.amphitheaterProductId && (!Number.isFinite(conversionFactor) || conversionFactor <= 0)) {
@@ -231,13 +241,41 @@ export default function IngredientConversionsPage() {
     setError('');
     setNotice('');
     try {
-      await api.mapStoreProductToCoffeeIngredient({
-        store_product_id: product._id,
-        amphitheater_product_id: draft.amphitheaterProductId || null,
-        source_unit: sourceUnit,
-        conversion_factor: conversionFactor
-      });
-      setNotice(`Pemetaan bahan "${product.name}" berhasil disimpan.`);
+      const coffeeUnitChanged = Boolean(
+        editingMappingIds[product._id] &&
+        selectedIngredient &&
+        normalizeUnit(inventoryUnit) !== normalizeUnit(selectedIngredient.unit)
+      );
+      if (coffeeUnitChanged) {
+        await api.updateCoffeeIngredient(selectedIngredient.product_id, { unit: inventoryUnit });
+      }
+
+      try {
+        await api.mapStoreProductToCoffeeIngredient({
+          store_product_id: product._id,
+          amphitheater_product_id: draft.amphitheaterProductId || null,
+          source_unit: sourceUnit,
+          conversion_factor: conversionFactor
+        });
+      } catch (mappingError) {
+        if (coffeeUnitChanged) {
+          try {
+            await api.updateCoffeeIngredient(selectedIngredient.product_id, {
+              unit: selectedIngredient.unit
+            });
+          } catch (rollbackError) {
+            throw new Error(
+              `Pemetaan gagal disimpan dan satuan Coffee tidak dapat dipulihkan ke "${selectedIngredient.unit}". ` +
+              `Periksa Baraja Coffee sebelum mencoba lagi. Detail: ${rollbackError.message || 'gagal memulihkan satuan.'}`
+            );
+          }
+        }
+        throw mappingError;
+      }
+      setNotice(
+        `Pemetaan bahan "${product.name}" berhasil disimpan` +
+        `${coffeeUnitChanged ? ` dengan satuan stok/resep Coffee ${inventoryUnit}` : ''}.`
+      );
       await loadData();
     } catch (requestError) {
       setError(requestError.message || `Gagal menyimpan pemetaan "${product.name}".`);
@@ -421,7 +459,9 @@ export default function IngredientConversionsPage() {
                 const targetInventoryUnit = selectedInventoryUnit === '__custom__'
                   ? String(draft.customInventoryUnit || '').trim()
                   : selectedInventoryUnit;
-                const showInventoryUnitSelector = !currentMapping && !draft.amphitheaterProductId;
+                const showInventoryUnitSelector =
+                  (!currentMapping && !draft.amphitheaterProductId) ||
+                  (Boolean(currentMapping) && isEditingMapping);
                 const conversionFactor = Number(draft.conversionFactor);
                 const canSave = canManage &&
                   (!draft.amphitheaterProductId || Boolean(getUnitName(product))) &&
@@ -470,6 +510,8 @@ export default function IngredientConversionsPage() {
                           );
                           updateDraft(product._id, {
                             amphitheaterProductId: event.target.value,
+                            inventoryUnit: selected?.unit || getUnitName(product),
+                            customInventoryUnit: '',
                             conversionFactor: !event.target.value
                               ? '1'
                               : Number.isFinite(mappedFactor) && mappedFactor > 0
@@ -553,7 +595,10 @@ export default function IngredientConversionsPage() {
                           className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs disabled:bg-slate-50 disabled:opacity-60"
                         />
                         <span className="shrink-0 text-[10px] text-slate-500">
-                          {selectedIngredient?.unit || targetInventoryUnit || 'satuan Baraja Coffee'}
+                          {(isEditingMapping && targetInventoryUnit) ||
+                            selectedIngredient?.unit ||
+                            targetInventoryUnit ||
+                            'satuan Baraja Coffee'}
                         </span>
                       </div>
                       {draft.amphitheaterProductId && (

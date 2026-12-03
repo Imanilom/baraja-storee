@@ -15,6 +15,11 @@ router.get('/export/excel', invoiceController.downloadPeriodExcel);
 router.get('/weekly-summary', invoiceController.weeklySummary);
 router.get('/weekly-pdf', invoiceController.downloadWeeklyPdf);
 router.post(
+  '/weekly-pdf',
+  authorize(ROLES.ADMIN, ROLES.ACCOUNTING, ROLES.MANAGEMENT),
+  invoiceController.downloadWeeklyPdfWithInvoiceCredits
+);
+router.post(
   '/weekly-credits',
   authorize(ROLES.ADMIN, ROLES.ACCOUNTING, ROLES.MANAGEMENT),
   invoiceController.recordWeeklyCredit

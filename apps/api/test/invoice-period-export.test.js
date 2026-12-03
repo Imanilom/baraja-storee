@@ -80,6 +80,45 @@ const run = async () => {
     assert.equal(workbook.getWorksheet('Invoice').rowCount, 3);
     assert.equal(workbook.getWorksheet('Detail Item').rowCount, 3);
 
+    const invoiceText = [];
+    const invoiceDoc = {
+      fontSize() { return this; },
+      font() { return this; },
+      text(value) {
+        invoiceText.push(String(value));
+        return this;
+      },
+      moveTo() { return this; },
+      lineTo() { return this; },
+      stroke() { return this; },
+      addPage() { return this; }
+    };
+    invoicePdfService.renderInvoice(invoiceDoc, {
+      invoice_number: 'INV-CREDIT',
+      invoice_date: new Date('2026-03-01T00:00:00.000Z'),
+      marketlist_id: 'ML-CREDIT',
+      status: 'generated',
+      supplier_id: { name: 'Supplier Uji' },
+      items: [{
+        product_name: 'Biji Kopi',
+        supplier_name: 'Supplier Uji',
+        quantity: 2,
+        purchased: true,
+        unit: 'kg',
+        unit_price: 50000,
+        subtotal: 100000
+      }],
+      subtotal: 100000,
+      discount: 0,
+      tax: 0,
+      grand_total: 100000,
+      period_credit_discount: 25000
+    });
+    assert.ok(invoiceText.includes('Potongan Kredit Periode:'));
+    assert.ok(invoiceText.includes('Total setelah kredit:'));
+    assert.ok(invoiceText.includes('- Rp 25.000'));
+    assert.ok(invoiceText.includes('Rp 75.000'));
+
     const pdfStream = new PassThrough();
     const pdfChunks = [];
     pdfStream.on('data', (chunk) => pdfChunks.push(chunk));

@@ -2,7 +2,7 @@
 
 import { Fragment, useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
-import { api } from '../../lib/api';
+import { api, getStoredUser } from '../../lib/api';
 import { Receipt, FileDown, Plus, CheckCircle, ShieldCheck, ExternalLink, Pencil, Save, X, RotateCcw, CalendarDays } from 'lucide-react';
 
 const toLocalDateInput = (date) => {
@@ -53,6 +53,7 @@ const isValidInvoiceDateRange = (startDate, endDate) => {
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
   const [approvedMarketlists, setApprovedMarketlists] = useState([]);
   const [selectedMlId, setSelectedMlId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -69,10 +70,18 @@ export default function InvoicesPage() {
   const [weeklySummaryError, setWeeklySummaryError] = useState('');
   const [weeklyCreditAmount, setWeeklyCreditAmount] = useState('');
   const [weeklyCreditReference, setWeeklyCreditReference] = useState('');
+  const [invoiceCreditDrafts, setInvoiceCreditDrafts] = useState({});
   const [recordingWeeklyCredit, setRecordingWeeklyCredit] = useState(false);
   const [invoicePeriod, setInvoicePeriod] = useState('weekly');
   const [exportingInvoicePdf, setExportingInvoicePdf] = useState(false);
   const [exportingInvoiceExcel, setExportingInvoiceExcel] = useState(false);
+  const canManageCredit = ['admin', 'accounting', 'management'].includes(
+    String(currentUser?.role || '').toLowerCase()
+  );
+  const draftedInvoiceCreditAmount = Object.values(invoiceCreditDrafts).reduce(
+    (total, amount) => total + (Number(amount) || 0),
+    0
+  );
 
   const fetchInvoices = async () => {
     setLoading(true);
@@ -108,6 +117,7 @@ export default function InvoicesPage() {
   };
 
   useEffect(() => {
+    setCurrentUser(getStoredUser());
     fetchInvoices();
   }, []);
 
@@ -134,6 +144,7 @@ export default function InvoicesPage() {
     let active = true;
     setWeeklySummaryLoading(true);
     setWeeklySummaryError('');
+    setInvoiceCreditDrafts({});
     api.getWeeklyInvoiceSummary(startDate, endDate)
       .then((result) => {
         if (active) setWeeklySummary(result.data);
@@ -195,9 +206,44 @@ export default function InvoicesPage() {
       return;
     }
 
+    const invoiceCreditAllocations = Object.entries(invoiceCreditDrafts)
+      .filter(([, amount]) => Number(amount) > 0)
+      .map(([invoice_id, amount]) => ({ invoice_id, amount: Number(amount) }));
+    const selectedCreditAmount = invoiceCreditAllocations.reduce(
+      (total, allocation) => total + allocation.amount,
+      0
+    );
+    if (Object.keys(invoiceCreditDrafts).length !== invoiceCreditAllocations.length) {
+      alert('Isi nominal potongan untuk setiap invoice yang dipilih.');
+      return;
+    }
+    if (invoiceCreditAllocations.some((allocation) => {
+      const invoice = weeklySummary?.invoice_options?.find(
+        (option) => option.invoice_id === allocation.invoice_id
+      );
+      return !invoice || allocation.amount > invoice.amount;
+    })) {
+      alert('Potongan tidak boleh melebihi nilai invoice yang dipilih.');
+      return;
+    }
+    if (selectedCreditAmount > (Number(weeklySummary?.invoice_credit_available) || 0)) {
+      alert('Total potongan melebihi saldo kredit yang masih tersedia.');
+      return;
+    }
+
     setExportingInvoicePdf(true);
     try {
-      await api.downloadInvoicePeriodPdf(startDate, endDate, invoicePeriod === 'weekly');
+      await api.downloadInvoicePeriodPdf(
+        startDate,
+        endDate,
+        invoicePeriod === 'weekly',
+        invoiceCreditAllocations
+      );
+      if (invoiceCreditAllocations.length) {
+        const summary = await api.getWeeklyInvoiceSummary(startDate, endDate);
+        setWeeklySummary(summary.data);
+        setInvoiceCreditDrafts({});
+      }
     } catch (error) {
       alert(error.message || 'Gagal mengekspor invoice ke PDF.');
     } finally {
@@ -235,6 +281,7 @@ export default function InvoicesPage() {
     setInvoicePeriod(period);
     setWeeklyCreditAmount('');
     setWeeklyCreditReference('');
+    setInvoiceCreditDrafts({});
 
     if (period === 'daily') {
       setInvoiceDateRange({ startDate: anchorDate, endDate: anchorDate });
@@ -269,7 +316,7 @@ export default function InvoicesPage() {
       setWeeklySummary(summary.data);
       setWeeklyCreditAmount('');
       setWeeklyCreditReference('');
-      alert('Kredit mitra berhasil dicatat dan akan otomatis mengurangi invoice periode berikutnya.');
+      alert('Kredit mitra berhasil dicatat. Kredit tersedia untuk dipilih sebagai potongan invoice periode ini; sisa kredit dapat digunakan pada periode berikutnya.');
     } catch (error) {
       alert(error.message || 'Gagal mencatat kredit mitra.');
     } finally {
@@ -424,6 +471,87 @@ export default function InvoicesPage() {
                 {weeklySummary.credit_balance > 0 && (
                   <p className="text-slate-600">
                     Saldo kredit mitra tersisa: {formatAmount(weeklySummary.credit_balance)}
+                  </p>
+                )}
+                {(weeklySummary.invoice_credit_available > 0 ||
+                  weeklySummary.invoice_credit_applied > 0) && (
+                  <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
+                    <p className="font-semibold text-emerald-900">
+                      Saldo kredit tersedia untuk invoice: {formatAmount(weeklySummary.invoice_credit_available)}
+                    </p>
+                    <p className="mt-1 text-[11px] text-emerald-800">
+                      Pilih invoice dan masukkan potongan per invoice. Potongan yang diterbitkan akan mengurangi saldo kredit dan tidak bisa diubah.
+                    </p>
+                    <div className="mt-2 max-h-64 space-y-2 overflow-y-auto">
+                      {(weeklySummary.invoice_options || []).map((invoice) => {
+                        const selected = Object.prototype.hasOwnProperty.call(
+                          invoiceCreditDrafts,
+                          invoice.invoice_id
+                        );
+                        const applied = Number(invoice.credit_applied) || 0;
+                        return (
+                          <div
+                            key={invoice.invoice_id}
+                            className="grid items-center gap-2 rounded-md bg-white p-2 text-[11px] sm:grid-cols-[minmax(0,1fr)_auto_150px]"
+                          >
+                            <label className="flex min-w-0 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={selected}
+                                disabled={applied > 0 || !canManageCredit || exportingInvoicePdf}
+                                onChange={(event) => setInvoiceCreditDrafts((previous) => {
+                                  const next = { ...previous };
+                                  if (event.target.checked) next[invoice.invoice_id] = '';
+                                  else delete next[invoice.invoice_id];
+                                  return next;
+                                })}
+                              />
+                              <span className="truncate font-semibold text-slate-700">
+                                {invoice.invoice_number} · {invoice.supplier_name}
+                              </span>
+                            </label>
+                            <span className="text-slate-600">
+                              {formatAmount(invoice.amount)}
+                            </span>
+                            {applied > 0 ? (
+                              <span className="text-right font-semibold text-blue-700">
+                                Potongan: {formatAmount(applied)}
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                min="0.01"
+                                max={Math.min(invoice.amount, weeklySummary.invoice_credit_available)}
+                                step="0.01"
+                                value={invoiceCreditDrafts[invoice.invoice_id] ?? ''}
+                                onChange={(event) => setInvoiceCreditDrafts((previous) => ({
+                                  ...previous,
+                                  [invoice.invoice_id]: event.target.value
+                                }))}
+                                disabled={!selected || !canManageCredit || exportingInvoicePdf}
+                                aria-label={`Potongan kredit invoice ${invoice.invoice_number}`}
+                                placeholder="Nominal potongan"
+                                className="w-full rounded border border-slate-200 px-2 py-1 text-right disabled:bg-slate-50"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {Object.keys(invoiceCreditDrafts).length > 0 && (
+                      <p className="mt-2 text-right text-xs font-semibold text-emerald-900">
+                        Potongan pilihan: {formatAmount(draftedInvoiceCreditAmount)}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {draftedInvoiceCreditAmount > 0 && (
+                  <p className="mt-2 text-right text-xs font-bold text-emerald-800">
+                    Perkiraan total tagihan setelah potongan pilihan:{' '}
+                    {formatAmount(Math.max(
+                      0,
+                      (Number(weeklySummary.total_amount) || 0) - draftedInvoiceCreditAmount
+                    ))}
                   </p>
                 )}
                 {!weeklySummary.source_credit && (
@@ -584,7 +712,11 @@ export default function InvoicesPage() {
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition-colors disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm"
             >
               <CalendarDays className="w-4 h-4" />
-              {exportingInvoicePdf ? 'Menyiapkan PDF...' : 'Ekspor PDF'}
+              {exportingInvoicePdf
+                ? 'Menyiapkan PDF...'
+                : draftedInvoiceCreditAmount > 0
+                  ? 'Terapkan Potongan & Ekspor PDF'
+                  : 'Ekspor PDF'}
             </button>
             <button
               type="button"

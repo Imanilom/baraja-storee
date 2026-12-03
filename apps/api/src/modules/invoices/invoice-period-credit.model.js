@@ -69,6 +69,49 @@ const InvoicePeriodApplicationSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const InvoiceCreditApplicationSchema = new mongoose.Schema(
+  {
+    invoice_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Invoice',
+      required: true
+    },
+    period_start: {
+      type: String,
+      required: true
+    },
+    period_end: {
+      type: String,
+      required: true
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0.000001
+    },
+    applied_at: {
+      type: Date,
+      default: Date.now
+    },
+    applied_by: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
+    credits: [{
+      credit_id: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true
+      },
+      amount: {
+        type: Number,
+        required: true,
+        min: 0.000001
+      }
+    }]
+  },
+  { _id: false }
+);
+
 const InvoicePeriodCreditLedgerSchema = new mongoose.Schema(
   {
     ledger_key: {
@@ -92,6 +135,10 @@ const InvoicePeriodCreditLedgerSchema = new mongoose.Schema(
     },
     applications: {
       type: [InvoicePeriodApplicationSchema],
+      default: []
+    },
+    invoice_applications: {
+      type: [InvoiceCreditApplicationSchema],
       default: []
     }
   },

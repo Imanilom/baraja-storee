@@ -213,6 +213,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  updateCoffeeIngredient: (productId, data) =>
+    fetchApi(`/integration/coffee/ingredients/${encodeURIComponent(productId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
   mapStoreProductToCoffeeIngredient: (data) =>
     fetchApi('/integration/coffee/product-mappings', {
       method: 'PUT',
@@ -350,9 +355,16 @@ export const api = {
     if (token) params.set('token', token);
     return `${API_BASE}/invoices/weekly-pdf?${params.toString()}`;
   },
-  downloadInvoicePeriodPdf: (startDate, endDate, weekly = false) => {
+  downloadInvoicePeriodPdf: (startDate, endDate, weekly = false, allocations = []) => {
     const params = new URLSearchParams({ startDate, endDate });
     const filename = `invoice-${startDate}-${endDate}.pdf`;
+    if (weekly && allocations.length) {
+      return downloadAuthenticatedPostFile('/invoices/weekly-pdf', {
+        startDate,
+        endDate,
+        allocations
+      }, filename);
+    }
     const route = weekly ? '/invoices/weekly-pdf' : '/invoices/export/pdf';
     return downloadAuthenticatedFile(`${route}?${params.toString()}`, filename);
   },

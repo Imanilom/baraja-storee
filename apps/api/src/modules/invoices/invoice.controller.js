@@ -21,15 +21,39 @@ const getWeeklyBillingData = async (startDate, endDate) => {
     grossTotal
   );
   const sourceCredit = await invoicePeriodCreditService.getSourceCredit(startDate, endDate);
+  const invoiceCreditApplications =
+    await invoicePeriodCreditService.getInvoiceCreditApplications(startDate, endDate);
+  const invoiceCreditAvailable =
+    await invoicePeriodCreditService.getAvailableBalanceForWeek(startDate, endDate);
+  const invoiceCreditsById = new Map(
+    invoiceCreditApplications.map((application) => [
+      application.invoice_id,
+      application.amount
+    ])
+  );
+  const invoiceCreditApplied = invoiceCreditApplications.reduce(
+    (total, application) => total + application.amount,
+    0
+  );
+  const invoicesWithCredits = invoices.map((invoice) => {
+    const data = typeof invoice.toObject === 'function' ? invoice.toObject() : invoice;
+    return {
+      ...data,
+      period_credit_discount: invoiceCreditsById.get(invoice._id?.toString()) || 0
+    };
+  });
 
   return {
-    invoices,
+    invoices: invoicesWithCredits,
     purchaseTotal,
     overheadTotal,
     grossTotal,
     creditApplied: creditApplication.applied_amount,
     creditBalance: creditApplication.remaining_balance,
-    sourceCredit
+    sourceCredit,
+    invoiceCreditApplied,
+    invoiceCreditApplications,
+    invoiceCreditAvailable
   };
 };
 
@@ -107,10 +131,15 @@ class InvoiceController {
         return sendError(res, 'Invoice not found', null, 404);
       }
 
+      const creditApplication = await invoicePeriodCreditService.getInvoiceCreditApplication(
+        invoice._id
+      );
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `inline; filename="${invoice.invoice_number.replace(/\//g, '-')}.pdf"`);
-
-      invoicePdfService.generateInvoicePdf(invoice, res);
+      invoicePdfService.generateInvoicePdf({
+        ...invoice.toObject(),
+        period_credit_discount: creditApplication?.amount || 0
+      }, res);
     } catch (error) {
       return sendError(res, 'Failed to generate PDF', error.message, 500);
     }
@@ -137,7 +166,8 @@ class InvoiceController {
         weekly.purchaseTotal,
         {
           applied_amount: weekly.creditApplied,
-          remaining_balance: weekly.creditBalance
+          remaining_balance: weekly.creditBalance,
+          invoice_applied_amount: weekly.invoiceCreditApplied
         }
       );
     } catch (error) {
@@ -222,13 +252,91 @@ class InvoiceController {
         gross_total: weekly.grossTotal,
         credit_applied: weekly.creditApplied,
         credit_balance: weekly.creditBalance,
+        invoice_credit_available: weekly.invoiceCreditAvailable,
+        invoice_credit_applied: weekly.invoiceCreditApplied,
+        invoice_options: weekly.invoices.map((invoice) => ({
+          invoice_id: invoice._id?.toString() || '',
+          invoice_number: invoice.invoice_number,
+          invoice_date: invoice.invoice_date,
+          supplier_name: invoice.supplier_id?.name || 'Supplier Rekanan',
+          amount: Number(invoice.grand_total) || 0,
+          credit_applied: invoice.period_credit_discount
+        })),
         source_credit: weekly.sourceCredit,
-        total_amount: Math.max(0, weekly.grossTotal - weekly.creditApplied)
+        total_amount: Math.max(
+          0,
+          weekly.grossTotal - weekly.creditApplied - weekly.invoiceCreditApplied
+        )
       });
     } catch (error) {
       return sendError(
         res,
         'Failed to retrieve weekly invoice summary',
+        error.message,
+        error.statusCode || 500
+      );
+    }
+  }
+
+  async downloadWeeklyPdfWithInvoiceCredits(req, res) {
+    try {
+      const { startDate, endDate, allocations } = req.body || {};
+      const weekly = await getWeeklyBillingData(startDate, endDate);
+      if (weekly.invoices.length === 0) {
+        return sendError(res, 'Tidak ada invoice pada periode yang dipilih.', null, 404);
+      }
+
+      const invoiceById = new Map(
+        weekly.invoices.map((invoice) => [invoice._id.toString(), invoice])
+      );
+      if (!Array.isArray(allocations)) {
+        return sendError(res, 'Daftar potongan invoice tidak valid.', null, 400);
+      }
+      const verifiedAllocations = allocations.map((allocation) => {
+        const invoice = invoiceById.get(String(allocation?.invoice_id || ''));
+        if (!invoice) {
+          const error = new Error('Invoice yang dipilih tidak termasuk dalam periode ini.');
+          error.statusCode = 400;
+          throw error;
+        }
+        return {
+          invoice_id: invoice._id,
+          invoice_total: Number(invoice.grand_total) || 0,
+          amount: allocation.amount
+        };
+      });
+      await invoicePeriodCreditService.applyCreditsToInvoices(
+        startDate,
+        endDate,
+        verifiedAllocations,
+        req.user
+      );
+
+      const updatedWeekly = await getWeeklyBillingData(startDate, endDate);
+      if (updatedWeekly.invoices.length === 0) {
+        return sendError(res, 'Tidak ada invoice pada periode yang dipilih.', null, 404);
+      }
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="invoice-mingguan-${startDate}-${endDate}.pdf"`
+      );
+      invoicePdfService.generateInvoicesPdf(
+        updatedWeekly.invoices,
+        res,
+        { startDate, endDate },
+        updatedWeekly.overheadTotal,
+        updatedWeekly.purchaseTotal,
+        {
+          applied_amount: updatedWeekly.creditApplied,
+          remaining_balance: updatedWeekly.creditBalance,
+          invoice_applied_amount: updatedWeekly.invoiceCreditApplied
+        }
+      );
+    } catch (error) {
+      return sendError(
+        res,
+        'Gagal menerapkan potongan kredit pada invoice',
         error.message,
         error.statusCode || 500
       );

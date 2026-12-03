@@ -2,6 +2,14 @@ const PDFDocument = require('pdfkit');
 
 class InvoicePdfService {
   renderInvoice(doc, invoice) {
+    const periodCreditDiscount = Math.min(
+      Number(invoice.grand_total) || 0,
+      Math.max(0, Number(invoice.period_credit_discount) || 0)
+    );
+    const totalAfterCredit = Math.max(
+      0,
+      (Number(invoice.grand_total) || 0) - periodCreditDiscount
+    );
     doc
       .fontSize(20)
       .font('Helvetica-Bold')
@@ -71,7 +79,10 @@ class InvoicePdfService {
       y += 20;
     }
 
-    const totalRows = 2 + (invoice.discount > 0 ? 1 : 0) + (invoice.tax > 0 ? 1 : 0);
+    const totalRows = 2 +
+      (invoice.discount > 0 ? 1 : 0) +
+      (invoice.tax > 0 ? 1 : 0) +
+      (periodCreditDiscount > 0 ? 1 : 0);
     if (y + totalRows * 15 + 55 > 770) {
       doc.addPage();
       doc
@@ -103,11 +114,18 @@ class InvoicePdfService {
       y += 15;
     }
 
+    if (periodCreditDiscount > 0) {
+      doc
+        .text('Potongan Kredit Periode:', 350, y, { width: 100, align: 'right' })
+        .text(`- Rp ${periodCreditDiscount.toLocaleString('id-ID')}`, 460, y, { width: 90, align: 'right' });
+      y += 15;
+    }
+
     doc
       .font('Helvetica-Bold')
       .fontSize(11)
-      .text('Grand Total:', 350, y, { width: 100, align: 'right' })
-      .text(`Rp ${invoice.grand_total.toLocaleString('id-ID')}`, 460, y, { width: 90, align: 'right' });
+      .text(periodCreditDiscount > 0 ? 'Total setelah kredit:' : 'Grand Total:', 350, y, { width: 100, align: 'right' })
+      .text(`Rp ${totalAfterCredit.toLocaleString('id-ID')}`, 460, y, { width: 90, align: 'right' });
 
     y += 40;
     doc
@@ -217,7 +235,10 @@ class InvoicePdfService {
         date: marketlist?.date || invoice.invoice_date,
         total: 0
       };
-      row.total += Number(invoice.grand_total) || 0;
+      row.total += Math.max(
+        0,
+        (Number(invoice.grand_total) || 0) - (Number(invoice.period_credit_discount) || 0)
+      );
       marketlists.set(marketlistId, row);
     }
 
@@ -228,6 +249,14 @@ class InvoicePdfService {
       (total, invoice) => total + (Number(invoice.grand_total) || 0),
       0
     );
+    const invoiceCreditApplied = invoices.reduce(
+      (total, invoice) => total + Math.min(
+        Number(invoice.grand_total) || 0,
+        Math.max(0, Number(invoice.period_credit_discount) || 0)
+      ),
+      0
+    );
+    const invoiceNetTotal = Math.max(0, invoiceTotal - invoiceCreditApplied);
     const totalOverhead = Number(overheadTotal) || 0;
     const totalPurchases = purchaseTotal === null
       ? invoiceTotal
@@ -238,7 +267,11 @@ class InvoicePdfService {
       grossTotal,
       Math.max(0, Number(creditSummary.applied_amount) || 0)
     );
-    const overallTotal = Math.max(0, grossTotal - creditApplied);
+    const invoiceLevelCreditApplied = Math.min(
+      invoiceTotal,
+      Math.max(0, Number(creditSummary.invoice_applied_amount) || invoiceCreditApplied)
+    );
+    const overallTotal = Math.max(0, grossTotal - creditApplied - invoiceLevelCreditApplied);
     const creditRemaining = Math.max(0, Number(creditSummary.remaining_balance) || 0);
 
     const drawMarketlistHeader = (y) => {
@@ -282,7 +315,7 @@ class InvoicePdfService {
       doc.moveTo(50, y - 3).lineTo(550, y - 3).stroke('#eeeeee');
     }
 
-    if (y > 650) {
+    if (y > 610) {
       doc.addPage();
       y = 55;
     }
@@ -294,16 +327,18 @@ class InvoicePdfService {
       .font('Helvetica-Bold')
       .text(`Total Marketlist / Invoice: ${formatAmount(invoiceTotal)}`, 50, y + 15)
       .font('Helvetica')
-      .text(`Total Transaksi Pembelian: ${formatAmount(totalPurchases)}`, 50, y + 35)
-      .text(`Selisih Pembelian - Invoice: ${formatAmount(invoiceDifference)}`, 50, y + 55)
-      .text(`Total Overhead: ${formatAmount(totalOverhead)}`, 50, y + 75)
-      .text(`Kredit Mitra Periode Sebelumnya: - ${formatAmount(creditApplied)}`, 50, y + 95)
+      .text(`Potongan kredit pada invoice terpilih: - ${formatAmount(invoiceLevelCreditApplied)}`, 50, y + 35)
+      .text(`Total invoice setelah potongan: ${formatAmount(invoiceNetTotal)}`, 50, y + 55)
+      .text(`Total Transaksi Pembelian: ${formatAmount(totalPurchases)}`, 50, y + 75)
+      .text(`Selisih Pembelian - Invoice: ${formatAmount(invoiceDifference)}`, 50, y + 95)
+      .text(`Total Overhead: ${formatAmount(totalOverhead)}`, 50, y + 115)
+      .text(`Kredit Mitra Periode Sebelumnya: - ${formatAmount(creditApplied)}`, 50, y + 135)
       .fontSize(14)
       .font('Helvetica-Bold')
-      .text(`TOTAL TAGIHAN SETELAH KREDIT: ${formatAmount(overallTotal)}`, 50, y + 118)
+      .text(`TOTAL TAGIHAN SETELAH KREDIT: ${formatAmount(overallTotal)}`, 50, y + 158)
       .fontSize(9)
       .font('Helvetica')
-      .text(`Saldo kredit mitra tersisa saat ini: ${formatAmount(creditRemaining)}`, 50, y + 143);
+      .text(`Saldo kredit mitra tersisa saat ini: ${formatAmount(creditRemaining)}`, 50, y + 183);
 
     invoices.forEach((invoice) => {
       doc.addPage();

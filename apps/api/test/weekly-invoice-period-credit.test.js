@@ -70,6 +70,53 @@ const run = async () => {
     assert.strictEqual(carriedApplication.applied_amount, 400000);
     assert.strictEqual(carriedApplication.remaining_balance, 0);
 
+    await invoicePeriodCreditService.recordCredit({
+      source_period_start: '2026-12-19',
+      source_period_end: '2026-12-25',
+      amount: 1000000
+    });
+    const invoiceOne = new mongoose.Types.ObjectId();
+    const invoiceTwo = new mongoose.Types.ObjectId();
+    const allocations = [
+      { invoice_id: invoiceOne, invoice_total: 750000, amount: 300000 },
+      { invoice_id: invoiceTwo, invoice_total: 500000, amount: 200000 }
+    ];
+    const invoiceApplications = await invoicePeriodCreditService.applyCreditsToInvoices(
+      '2026-12-19',
+      '2026-12-25',
+      allocations
+    );
+    assert.deepEqual(invoiceApplications.map((entry) => entry.amount), [300000, 200000]);
+    assert.equal(
+      await invoicePeriodCreditService.getAvailableBalanceForWeek(
+        '2026-12-19',
+        '2026-12-25'
+      ),
+      500000
+    );
+    const repeatedInvoiceApplications = await invoicePeriodCreditService.applyCreditsToInvoices(
+      '2026-12-19',
+      '2026-12-25',
+      allocations
+    );
+    assert.deepEqual(repeatedInvoiceApplications.map((entry) => entry.amount), [300000, 200000]);
+    await assert.rejects(
+      invoicePeriodCreditService.applyCreditsToInvoices(
+        '2026-12-19',
+        '2026-12-25',
+        [{ invoice_id: invoiceOne, invoice_total: 750000, amount: 400000 }]
+      ),
+      /sudah diterbitkan/
+    );
+    await assert.rejects(
+      invoicePeriodCreditService.applyCreditsToInvoices(
+        '2026-12-19',
+        '2026-12-25',
+        [{ invoice_id: new mongoose.Types.ObjectId(), invoice_total: 100, amount: 101 }]
+      ),
+      /tidak boleh melebihi nilai invoice/
+    );
+
     const ledger = await InvoicePeriodCreditLedger.findOne({ ledger_key: 'single-partner' });
     assert.strictEqual(ledger.applications.length, 3);
     await assert.rejects(
