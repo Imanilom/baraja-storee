@@ -142,6 +142,21 @@ async function run() {
       'https://coffee.test/api/integration/store/prep/batches/batch%2F1/post'
     );
 
+    await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
+      store_product_id: 'store-banana-id',
+      inventory_unit: 'gram',
+      conversion_factor: 1000
+    });
+    assert.equal(
+      requests[15].url,
+      'https://coffee.test/api/integration/store/ingredients/sync-store-product'
+    );
+    assert.deepEqual(JSON.parse(requests[15].options.body), {
+      store_product_id: 'store-banana-id',
+      inventory_unit: 'gram',
+      conversion_factor: 1000
+    });
+
     global.fetch = async () => ({
       ok: false,
       status: 409,

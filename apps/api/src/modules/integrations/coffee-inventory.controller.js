@@ -55,13 +55,17 @@ module.exports = {
       if (!product) {
         return res.status(404).json({ success: false, message: 'Produk Store tidak ditemukan.' });
       }
+      const sourceUnit = product.unit_id?.name || '';
+      const inventoryUnit = String(req.body?.inventory_unit || sourceUnit).trim();
       const data = await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
         store_product_id: product._id.toString(),
         sku: product.sku,
         name: product.name,
         category: req.body?.category,
-        unit: product.unit_id?.name,
-        source_unit: product.unit_id?.name
+        unit: inventoryUnit,
+        inventory_unit: inventoryUnit,
+        source_unit: sourceUnit,
+        conversion_factor: req.body?.conversion_factor ?? 1
       });
       return res.status(data.created ? 201 : 200).json({ success: true, data });
     } catch (error) {

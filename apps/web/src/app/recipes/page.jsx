@@ -385,40 +385,25 @@ export default function RecipesPage() {
         .map((ingredient) => ingredient.productId)
         .filter((productId) => productId.startsWith('store:'))
         .map((productId) => productId.slice('store:'.length)))];
-      const coffeeProductIdsByStoreId = new Map();
-      for (const storeProductId of storeProductIds) {
+      if (storeProductIds.length) {
         const storeProduct = data.products.find(
-          (product) => product.store_product_id === storeProductId
+          (product) => product.store_product_id === storeProductIds[0]
         );
-        if (!storeProduct) {
-          throw new Error('Produk Store yang dipilih tidak ditemukan untuk sinkronisasi.');
-        }
-        const response = await api.syncStoreProductToCoffeeIngredient({
-          store_product_id: storeProductId,
-          category: storeProduct.category
-        });
-        const coffeeProductId = response?.data?.product_id;
-        if (!coffeeProductId) {
-          throw new Error(`Bahan "${storeProduct.name}" belum berhasil ditambahkan ke Amphitheater.`);
-        }
-        coffeeProductIdsByStoreId.set(`store:${storeProductId}`, coffeeProductId);
+        throw new Error(
+          `Bahan "${storeProduct?.name || 'Store'}" belum dipetakan. Atur satuan stok dan konversinya di halaman Konversi Bahan Baku sebelum dipakai di resep.`
+        );
       }
-      const serializeResolvedIngredients = (items, includeDefault = false) =>
-        serializeIngredients(items, includeDefault).map((ingredient) => ({
-          ...ingredient,
-          productId: coffeeProductIdsByStoreId.get(ingredient.productId) || ingredient.productId
-        }));
       const payload = {
         menuItemId,
-        baseIngredients: serializeResolvedIngredients(ingredients, true),
+        baseIngredients: serializeIngredients(ingredients, true),
         toppingOptions: savedToppingOptions.map((option) => ({
           toppingName: option.toppingName.trim(),
-          ingredients: serializeResolvedIngredients(option.ingredients)
+          ingredients: serializeIngredients(option.ingredients)
         })),
         addonOptions: savedAddonOptions.map((option) => ({
           addonName: option.addonName.trim(),
           optionLabel: option.optionLabel.trim(),
-          ingredients: serializeResolvedIngredients(option.ingredients)
+          ingredients: serializeIngredients(option.ingredients)
         }))
       };
 

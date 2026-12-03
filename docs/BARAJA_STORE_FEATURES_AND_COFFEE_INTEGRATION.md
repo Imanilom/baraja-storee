@@ -71,9 +71,9 @@ Laporan historis mendukung rentang mingguan dan bulanan. Perhitungan HPP laporan
 
 ### 5.2 Pemetaan bahan dan konversi satuan
 
-Halaman `/conversions` menautkan produk pembelian Store ke bahan Baraja Coffee. Bahan dari produk Store aktif yang belum terpetakan disinkronkan otomatis saat halaman konversi dibuka, termasuk bahan Store lama yang belum ada di Coffee. Saat produk aktif baru disimpan di Store dan saat produk Store yang belum dipetakan dipakai di resep, bahan Coffee juga dibuat/dipetakan otomatis. Impor stock opname tetap melakukan sinkronisasi otomatis.
+Halaman `/conversions` menautkan produk pembelian Store ke bahan Baraja Coffee. Untuk bahan baru, pilih satuan stok/resep Coffee dan faktor konversinya sebelum membuat pemetaan; produk baru di Store tidak otomatis dibuat sebagai bahan Coffee dengan satuan yang belum dikonfirmasi. Resep hanya dapat memakai bahan yang sudah dipetakan, sehingga satuan resep selalu merujuk ke bahan dan satuan stok Coffee.
 
-Jika bahan dengan SKU/nama cocok sudah ada di Coffee, sistem mencoba memetakan bahan tersebut agar tidak membuat duplikat. Satuan umum seperti kg↔g dan l↔ml dapat dikonversi otomatis; faktor untuk kemasan atau satuan khusus harus diisi dan diperiksa manual. Kegagalan sinkronisasi ditampilkan agar produk yang belum terhubung dapat ditindaklanjuti; sistem tidak menganggap konversi yang tidak diketahui sebagai faktor `1`.
+Jika bahan dengan SKU/nama cocok sudah ada di Coffee, sistem mencoba memetakannya bila konversi satuan umum (seperti kg↔g atau l↔ml) dapat dihitung. Untuk bahan kemasan atau satuan khusus, pilih/isi satuan target dan faktor secara manual. Contoh: `1 ikat pisang = 1.000 gram`; stok Coffee bertambah 1.000 gram untuk setiap ikat yang diterima, dan resep dapat memakai 250 gram. Impor stock opname tetap dapat membuat pemetaan otomatis dengan satuan Store; atur pemetaan khusus sebelum impor bila satuannya perlu dikonversi.
 
 Makna faktor pemetaan: **jumlah satuan stok Coffee untuk satu satuan pembelian Store**.
 

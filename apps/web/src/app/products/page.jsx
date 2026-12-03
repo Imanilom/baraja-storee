@@ -21,10 +21,6 @@ import {
 } from 'lucide-react';
 import { downloadCsv } from '../../lib/csv-export.mjs';
 import { createProductsExportRows } from '../../lib/catalog-export.mjs';
-import { getCoffeeCategory } from '../../lib/coffee-inventory';
-
-const CREATE_AMPHITHEATER_INGREDIENT = '__create_amphitheater_ingredient__';
-const AMPHITHEATER_CATEGORIES = ['food', 'beverages', 'packaging', 'instan', 'perlengkapan'];
 
 export default function ProductsPage() {
   const [products, setProducts] = useState([]);
@@ -49,7 +45,6 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [coffeeProductId, setCoffeeProductId] = useState('');
   const [coffeeConversionFactor, setCoffeeConversionFactor] = useState('1');
-  const [newCoffeeCategory, setNewCoffeeCategory] = useState('food');
   const [formData, setFormData] = useState({
     name: '',
     item_type: 'groceries',
@@ -217,19 +212,7 @@ export default function ProductsPage() {
         }
         try {
           const hasCoffeeMapping = coffeeIngredientByStoreProductId.has(editingProduct._id);
-          if (coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT ||
-              (!coffeeProductId && !hasCoffeeMapping && formData.is_active !== false)) {
-            await api.syncStoreProductToCoffeeIngredient({
-              store_product_id: editingProduct._id,
-              category: coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT
-                ? newCoffeeCategory
-                : getCoffeeCategory({
-                    category: categories.find((category) =>
-                      category._id === formData.category_id
-                    )?.name
-                  })
-            });
-          } else if (coffeeProductId || hasCoffeeMapping) {
+          if (coffeeProductId || hasCoffeeMapping) {
             await api.mapStoreProductToCoffeeIngredient({
               store_product_id: editingProduct._id,
               amphitheater_product_id: coffeeProductId || null,
@@ -252,25 +235,10 @@ export default function ProductsPage() {
         const response = await api.createProduct(payload);
         const createdProduct = response?.data;
         if (!createdProduct?._id) {
-          throw new Error('Produk tersimpan tetapi respons tidak berisi ID produk untuk sinkronisasi.');
+          throw new Error('Produk tersimpan tetapi respons tidak berisi ID produk.');
         }
         if (formData.is_active !== false) {
-          try {
-            await api.syncStoreProductToCoffeeIngredient({
-              store_product_id: createdProduct._id,
-              category: getCoffeeCategory({
-                category: categories.find((category) =>
-                  category._id === formData.category_id
-                )?.name
-              })
-            });
-            showToast(`Produk "${formData.name}" ditambahkan dan bahan Amphitheater otomatis disinkronkan.`);
-          } catch (syncError) {
-            showToast(
-              `Produk "${formData.name}" tersimpan, tetapi belum tersinkron ke Amphitheater: ${syncError.message || 'coba lagi melalui Konversi Bahan Baku.'}`,
-              'error'
-            );
-          }
+          showToast(`Produk "${formData.name}" ditambahkan. Atur bahan Coffee dan satuannya di halaman Konversi Bahan Baku.`);
         } else {
           showToast(`Produk "${formData.name}" ditambahkan nonaktif; bahan Amphitheater tidak dibuat.`);
         }
@@ -792,35 +760,11 @@ export default function ProductsPage() {
                             {ingredient.name} · {ingredient.sku} · {ingredient.unit}
                           </option>
                         ))}
-                      <option value={CREATE_AMPHITHEATER_INGREDIENT}>
-                        + Tambah bahan baru ke Baraja Coffee
-                      </option>
                     </select>
                     <p className="mt-1.5 text-[10px] text-slate-600">
-                      Pilih bahan yang sama di Amphitheater. Pemetaan ini dipakai untuk penerimaan stok dan HPP.
+                      Pilih bahan yang sama di Amphitheater. Untuk bahan baru atau memilih satuan stok/resep, gunakan halaman Konversi Bahan Baku.
                     </p>
-                    {coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT && (
-                      <div className="mt-2">
-                        <label htmlFor="amphitheater-category" className="block font-semibold text-slate-700 mb-1">
-                          Kategori bahan baru
-                        </label>
-                        <select
-                          id="amphitheater-category"
-                          value={newCoffeeCategory}
-                          onChange={(event) => setNewCoffeeCategory(event.target.value)}
-                          disabled={actionLoading}
-                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2"
-                        >
-                          {AMPHITHEATER_CATEGORIES.map((category) => (
-                            <option key={category} value={category}>{category}</option>
-                          ))}
-                        </select>
-                        <p className="mt-1 text-[10px] text-slate-500">
-                          Nama, SKU, dan satuan disalin dari produk Store. Jika SKU yang sama sudah ada dengan satuan berbeda, hubungkan bahan yang sudah ada dan atur konversinya.
-                        </p>
-                      </div>
-                    )}
-                    {coffeeProductId && coffeeProductId !== CREATE_AMPHITHEATER_INGREDIENT && (
+                    {coffeeProductId && (
                       <div className="mt-2">
                         <label htmlFor="amphitheater-conversion" className="block font-semibold text-slate-700 mb-1">
                           Konversi satuan pembelian ke satuan stok Amphitheater
