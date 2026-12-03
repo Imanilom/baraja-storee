@@ -34,6 +34,16 @@ module.exports = {
   updateRecipe: respond(
     (req) => coffeeInventoryService.updateCoffeeRecipe(req.params.recipeId, req.body || {})
   ),
+  createRecipeMix: respond(
+    (req) => coffeeInventoryService.createCoffeeRecipeMix(req.body || {}),
+    201
+  ),
+  updateRecipeMix: respond(
+    (req) => coffeeInventoryService.updateCoffeeRecipeMix(req.params.mixId, req.body || {})
+  ),
+  deleteRecipeMix: respond(
+    (req) => coffeeInventoryService.deleteCoffeeRecipeMix(req.params.mixId)
+  ),
   adjustIngredientStock: respond(
     (req) => coffeeInventoryService.adjustCoffeeIngredientStock(req.params.productId, {
       ...(req.body || {}),

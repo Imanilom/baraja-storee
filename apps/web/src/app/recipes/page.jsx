@@ -10,6 +10,12 @@ const objectId = (value) => value?._id || value || '';
 const productName = (ingredient) =>
   ingredient.productId?.name || ingredient.productName || 'Bahan tidak diketahui';
 const searchableText = (value) => String(value || '').toLocaleLowerCase('id-ID').trim();
+const emptyMixForm = () => ({
+  name: '',
+  outputQuantity: '',
+  outputUnit: '',
+  ingredients: [{ productId: '', quantity: '', unit: '' }]
+});
 
 function SearchableSelect({
   value,
@@ -111,13 +117,19 @@ function SearchableSelect({
 }
 
 export default function RecipesPage() {
-  const [data, setData] = useState({ recipes: [], menus: [], products: [] });
+  const [data, setData] = useState({ recipes: [], mixes: [], menus: [], products: [] });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
   const [editingRecipe, setEditingRecipe] = useState(null);
+  const [recipeMixIngredients, setRecipeMixIngredients] = useState([]);
+  const [mixFormOpen, setMixFormOpen] = useState(false);
+  const [editingMixId, setEditingMixId] = useState('');
+  const [mixForm, setMixForm] = useState(emptyMixForm);
+  const [mixSaving, setMixSaving] = useState(false);
+  const [deletingMixId, setDeletingMixId] = useState('');
   const formRef = useRef(null);
   const [menuItemId, setMenuItemId] = useState('');
   const [ingredients, setIngredients] = useState([
@@ -139,7 +151,8 @@ export default function RecipesPage() {
         api.getProducts()
       ]);
       const result = response?.data;
-      if (!Array.isArray(result?.recipes) || !Array.isArray(result?.menus) ||
+      if (!Array.isArray(result?.recipes) || !Array.isArray(result?.mixes) ||
+          !Array.isArray(result?.menus) ||
           !Array.isArray(result?.products) || !Array.isArray(storeProductsResponse?.data)) {
         throw new Error('Amphitheater tidak mengembalikan data resep yang valid.');
       }
@@ -190,6 +203,10 @@ export default function RecipesPage() {
   }, [loadRecipes]);
 
   const canManage = ['admin', 'management', 'leader'].includes(currentUser?.role);
+  const coffeeProducts = data.products.filter((product) => !product.is_store_product);
+  const readyMixes = data.mixes.filter((mix) =>
+    !mix.isDraft && Number(mix.outputQuantity) > 0 && Boolean(mix.outputUnit)
+  );
   const recipeByMenuId = useMemo(() => new Map(
     data.recipes.map((recipe) => [String(objectId(recipe.menuItemId)), recipe])
   ), [data.recipes]);
@@ -208,7 +225,10 @@ export default function RecipesPage() {
       ].map(productName).join(' ');
       const optionText = [
         ...(recipe.toppingOptions || []).map((option) => option.toppingName),
-        ...(recipe.addonOptions || []).flatMap((option) => [option.addonName, option.optionLabel])
+        ...(recipe.addonOptions || []).flatMap((option) => [option.addonName, option.optionLabel]),
+        ...(recipe.mixIngredients || []).map((item) =>
+          item.mixId?.name || item.mixName
+        )
       ].join(' ');
       return searchableText(`${recipe.menuItemId?.name} ${ingredientsText} ${optionText}`).includes(query);
     });
@@ -218,6 +238,7 @@ export default function RecipesPage() {
     setEditingRecipe(null);
     setMenuItemId('');
     setIngredients([{ productId: '', quantity: '', isDefault: true }]);
+    setRecipeMixIngredients([]);
     setBaseSectionOpen(true);
     setToppingOptions([]);
     setAddonOptions([]);
@@ -255,6 +276,12 @@ export default function RecipesPage() {
     }));
     setToppingOptions(nextToppingOptions);
     setAddonOptions(nextAddonOptions);
+    setRecipeMixIngredients((recipe.mixIngredients || []).map((ingredient) => ({
+      mixId: String(objectId(ingredient.mixId)),
+      quantity: String(ingredient.quantity),
+      unit: ingredient.unit || ingredient.mixId?.outputUnit || '',
+      isDefault: ingredient.isDefault !== false
+    })));
     setToppingSectionOpen(false);
     setAddonSectionOpen(false);
     setError('');
@@ -266,6 +293,108 @@ export default function RecipesPage() {
 
   const updateIngredient = (index, patch) => {
     setIngredients((previous) => previous.map((ingredient, ingredientIndex) =>
+      ingredientIndex === index ? { ...ingredient, ...patch } : ingredient
+    ));
+  };
+
+  const startEditingMix = (mix) => {
+    setEditingMixId(String(objectId(mix)));
+    setMixForm({
+      name: mix.name || '',
+      outputQuantity: mix.outputQuantity == null ? '' : String(mix.outputQuantity),
+      outputUnit: mix.outputUnit || '',
+      ingredients: (mix.ingredients || []).map((ingredient) => ({
+        productId: String(objectId(ingredient.productId)),
+        quantity: ingredient.quantity == null ? '' : String(ingredient.quantity),
+        unit: ingredient.unit || ''
+      }))
+    });
+    setMixFormOpen(true);
+    setError('');
+    setNotice('');
+  };
+
+  const resetMixForm = () => {
+    setEditingMixId('');
+    setMixForm(emptyMixForm());
+    setMixFormOpen(false);
+  };
+
+  const updateMixIngredient = (index, patch) => {
+    setMixForm((previous) => ({
+      ...previous,
+      ingredients: previous.ingredients.map((ingredient, ingredientIndex) =>
+        ingredientIndex === index ? { ...ingredient, ...patch } : ingredient
+      )
+    }));
+  };
+
+  const saveMix = async (event) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    setMixSaving(true);
+    try {
+      const payload = {
+        name: mixForm.name,
+        outputQuantity: mixForm.outputQuantity,
+        outputUnit: mixForm.outputUnit,
+        ingredients: mixForm.ingredients.map((ingredient) => {
+          const product = data.products.find((item) =>
+            !item.is_store_product && item.product_id === ingredient.productId
+          );
+          return {
+            productId: ingredient.productId,
+            productName: product?.name || '',
+            productSku: product?.sku || '',
+            quantity: ingredient.quantity,
+            unit: product?.recipe_unit || product?.unit || ingredient.unit
+          };
+        })
+      };
+      if (editingMixId) {
+        await api.updateCoffeeRecipeMix(editingMixId, payload);
+        setNotice('Bumbu campuran diperbarui.');
+      } else {
+        await api.createCoffeeRecipeMix(payload);
+        setNotice('Bumbu campuran dibuat.');
+      }
+      resetMixForm();
+      await loadRecipes();
+    } catch (requestError) {
+      setError(requestError.message || 'Bumbu campuran gagal disimpan.');
+    } finally {
+      setMixSaving(false);
+    }
+  };
+
+  const deleteMix = async (mix) => {
+    const mixId = String(objectId(mix));
+    if (!window.confirm(`Hapus bumbu campuran "${mix.name}"?`)) return;
+    setDeletingMixId(mixId);
+    setError('');
+    setNotice('');
+    try {
+      await api.deleteCoffeeRecipeMix(mixId);
+      setNotice('Bumbu campuran dihapus.');
+      if (editingMixId === mixId) resetMixForm();
+      await loadRecipes();
+    } catch (requestError) {
+      setError(requestError.message || 'Bumbu campuran gagal dihapus.');
+    } finally {
+      setDeletingMixId('');
+    }
+  };
+
+  const addRecipeMixIngredient = () => {
+    setRecipeMixIngredients((previous) => [
+      ...previous,
+      { mixId: '', quantity: '', unit: '', isDefault: false }
+    ]);
+  };
+
+  const updateRecipeMixIngredient = (index, patch) => {
+    setRecipeMixIngredients((previous) => previous.map((ingredient, ingredientIndex) =>
       ingredientIndex === index ? { ...ingredient, ...patch } : ingredient
     ));
   };
@@ -327,16 +456,37 @@ export default function RecipesPage() {
       setError('Pilih menu terlebih dahulu.');
       return;
     }
-    if (!ingredients.length || !ingredients.some((ingredient) => ingredient.isDefault)) {
-      setError('Resep harus memiliki bahan utama.');
+    const savedIngredients = ingredients.filter((ingredient) =>
+      String(ingredient.productId || '').trim() || String(ingredient.quantity || '').trim()
+    );
+    const savedMixIngredients = recipeMixIngredients.filter((ingredient) =>
+      String(ingredient.mixId || '').trim() || String(ingredient.quantity || '').trim()
+    );
+    if (!savedIngredients.length && !savedMixIngredients.length) {
+      setError('Resep harus memiliki minimal satu bahan atau bumbu campuran.');
       return;
     }
-    const invalidIngredient = ingredients.some((ingredient) =>
+    const invalidIngredient = savedIngredients.some((ingredient) =>
       !ingredient.productId || !Number.isFinite(Number(ingredient.quantity)) ||
       Number(ingredient.quantity) <= 0
     );
     if (invalidIngredient) {
       setError('Pilih bahan dan isi jumlah resep yang lebih besar dari 0.');
+      return;
+    }
+    const invalidMixIngredient = savedMixIngredients.some((ingredient) => {
+      const mix = data.mixes.find((item) => String(objectId(item)) === ingredient.mixId);
+      return !mix || mix.isDraft || !Number.isFinite(Number(ingredient.quantity)) ||
+        Number(ingredient.quantity) <= 0 ||
+        String(ingredient.unit || '').toLowerCase() !== String(mix.outputUnit || '').toLowerCase();
+    });
+    if (invalidMixIngredient) {
+      setError('Pilih bumbu yang siap dipakai dan isi jumlah dengan satuan hasil batch yang sesuai.');
+      return;
+    }
+    if (!savedIngredients.some((ingredient) => ingredient.isDefault) &&
+        !savedMixIngredients.some((ingredient) => ingredient.isDefault)) {
+      setError('Pilih minimal satu bahan atau bumbu campuran sebagai bahan utama.');
       return;
     }
     const isUnusedOption = (option, nameField, labelField) =>
@@ -377,7 +527,7 @@ export default function RecipesPage() {
     setSaving(true);
     try {
       const allIngredients = [
-        ...ingredients,
+        ...savedIngredients,
         ...savedToppingOptions.flatMap((option) => option.ingredients),
         ...savedAddonOptions.flatMap((option) => option.ingredients)
       ];
@@ -395,7 +545,16 @@ export default function RecipesPage() {
       }
       const payload = {
         menuItemId,
-        baseIngredients: serializeIngredients(ingredients, true),
+        baseIngredients: serializeIngredients(savedIngredients, true),
+        mixIngredients: savedMixIngredients.map((ingredient) => {
+          const mix = data.mixes.find((item) => String(objectId(item)) === ingredient.mixId);
+          return {
+            mixId: ingredient.mixId,
+            quantity: Number(ingredient.quantity),
+            unit: mix.outputUnit,
+            isDefault: Boolean(ingredient.isDefault)
+          };
+        }),
         toppingOptions: savedToppingOptions.map((option) => ({
           toppingName: option.toppingName.trim(),
           ingredients: serializeIngredients(option.ingredients)
@@ -417,6 +576,7 @@ export default function RecipesPage() {
       setEditingRecipe(null);
       setMenuItemId('');
       setIngredients([{ productId: '', quantity: '', isDefault: true }]);
+      setRecipeMixIngredients([]);
       setBaseSectionOpen(true);
       setToppingOptions([]);
       setAddonOptions([]);
@@ -507,7 +667,7 @@ export default function RecipesPage() {
                       value: item.product_id,
                       label: item.name,
                       detail: [
-                        item.is_store_product ? 'Store · otomatis ditambahkan saat resep disimpan' : '',
+                        item.is_store_product ? 'Store · petakan di halaman Konversi Bahan Baku dahulu' : '',
                         item.sku,
                         item.recipe_unit || item.unit
                       ].filter(Boolean).join(' · ')
@@ -521,7 +681,6 @@ export default function RecipesPage() {
                     type="number"
                     min="0"
                     step="any"
-                    required
                     value={ingredient.quantity}
                     onChange={(event) => updateOptionIngredient(kind, optionIndex, ingredientIndex, { quantity: event.target.value })}
                     disabled={saving}
@@ -582,6 +741,202 @@ export default function RecipesPage() {
 
         {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{error}</div>}
         {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</div>}
+
+        {canManage && (
+          <section className="space-y-3 rounded-xl border border-amber-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-800">Bumbu Campuran</h2>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  Bumbu dan hasil batch disimpan di Amphitheater, lalu dapat dipakai sebagai bahan resep menu.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingMixId('');
+                  setMixForm(emptyMixForm());
+                  setMixFormOpen(true);
+                  setError('');
+                  setNotice('');
+                }}
+                disabled={mixSaving}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-50 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" /> Tambah bumbu
+              </button>
+            </div>
+
+            {mixFormOpen && (
+              <form onSubmit={saveMix} className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(120px,1fr)_minmax(120px,1fr)]">
+                  <input
+                    aria-label="Nama bumbu campuran"
+                    value={mixForm.name}
+                    onChange={(event) => setMixForm((previous) => ({ ...previous, name: event.target.value }))}
+                    disabled={mixSaving}
+                    required
+                    placeholder="Nama bumbu campuran"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  />
+                  <input
+                    aria-label="Jumlah hasil batch"
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={mixForm.outputQuantity}
+                    onChange={(event) => setMixForm((previous) => ({ ...previous, outputQuantity: event.target.value }))}
+                    disabled={mixSaving}
+                    placeholder="Hasil batch"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  />
+                  <input
+                    aria-label="Satuan hasil batch"
+                    value={mixForm.outputUnit}
+                    onChange={(event) => setMixForm((previous) => ({ ...previous, outputUnit: event.target.value }))}
+                    disabled={mixSaving}
+                    placeholder="Satuan hasil"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  />
+                </div>
+                <div className="space-y-2">
+                  {mixForm.ingredients.map((ingredient, index) => {
+                    const selectedProduct = coffeeProducts.find(
+                      (product) => product.product_id === ingredient.productId
+                    );
+                    return (
+                      <div key={`mix-ingredient-${index}`} className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(100px,1fr)_auto_auto] sm:items-center">
+                        <SearchableSelect
+                          ariaLabel={`Bumbu campuran, bahan ${index + 1}`}
+                          value={ingredient.productId}
+                          options={coffeeProducts.map((product) => ({
+                            value: product.product_id,
+                            label: product.name,
+                            detail: [product.sku, product.recipe_unit || product.unit].filter(Boolean).join(' · ')
+                          }))}
+                          onChange={(productId) => {
+                            const product = coffeeProducts.find((item) => item.product_id === productId);
+                            updateMixIngredient(index, {
+                              productId,
+                              unit: product?.recipe_unit || product?.unit || ''
+                            });
+                          }}
+                          disabled={mixSaving}
+                          placeholder="Cari bahan baku Coffee"
+                        />
+                        <input
+                          aria-label={`Takaran bahan bumbu ${index + 1}`}
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={ingredient.quantity}
+                          onChange={(event) => updateMixIngredient(index, { quantity: event.target.value })}
+                          disabled={mixSaving}
+                          placeholder="Takaran"
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                        />
+                        <span className="text-xs text-slate-500">
+                          {selectedProduct?.recipe_unit || selectedProduct?.unit || ingredient.unit || 'Satuan'}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus bahan bumbu ${index + 1}`}
+                          onClick={() => setMixForm((previous) => ({
+                            ...previous,
+                            ingredients: previous.ingredients.filter((_, ingredientIndex) => ingredientIndex !== index)
+                          }))}
+                          disabled={mixSaving}
+                          className="justify-self-end rounded p-1 text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setMixForm((previous) => ({
+                      ...previous,
+                      ingredients: [...previous.ingredients, { productId: '', quantity: '', unit: '' }]
+                    }))}
+                    disabled={mixSaving}
+                    className="text-xs font-semibold text-emerald-700"
+                  >
+                    + Tambah bahan bumbu
+                  </button>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={resetMixForm}
+                    disabled={mixSaving}
+                    className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mixSaving || loading}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {mixSaving ? 'Menyimpan...' : editingMixId ? 'Simpan Bumbu' : 'Buat Bumbu'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {data.mixes.length ? (
+              <div className="divide-y divide-slate-100 rounded-lg border border-slate-100">
+                {data.mixes.map((mix) => (
+                  <article key={objectId(mix)} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-bold text-slate-800">{mix.name}</h3>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          mix.isDraft ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                        }`}>
+                          {mix.isDraft ? 'Draft' : 'Siap dipakai'}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          Hasil {Number(mix.outputQuantity || 0).toLocaleString('id-ID')} {mix.outputUnit || '(satuan belum diatur)'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        {(mix.ingredients || []).map((ingredient) =>
+                          `${ingredient.productId?.name || ingredient.productName || 'Bahan belum dipilih'} ${ingredient.quantity || '—'} ${ingredient.unit || ''}`
+                        ).join(' · ') || 'Belum ada bahan'}
+                      </p>
+                      {mix.isDraft && mix.draftErrors?.length > 0 && (
+                        <p className="mt-1 text-[10px] text-amber-700">{mix.draftErrors.join(' · ')}</p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditingMix(mix)}
+                        disabled={mixSaving || deletingMixId === String(objectId(mix))}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[10px] font-semibold text-slate-700"
+                      >
+                        <Edit3 className="h-3 w-3" /> Ubah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteMix(mix)}
+                        disabled={mixSaving || deletingMixId === String(objectId(mix))}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-[10px] font-semibold text-rose-700 disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3 w-3" /> {deletingMixId === String(objectId(mix)) ? 'Menghapus...' : 'Hapus'}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">Belum ada bumbu campuran.</p>
+            )}
+          </section>
+        )}
 
         {canManage && (
           <form ref={formRef} onSubmit={saveRecipe} className="scroll-mt-4 space-y-4 rounded-xl border border-emerald-200 bg-white p-4 sm:p-5">
@@ -646,7 +1001,7 @@ export default function RecipesPage() {
                         value: product.product_id,
                         label: product.name,
                         detail: [
-                          product.is_store_product ? 'Store · otomatis ditambahkan saat resep disimpan' : '',
+                          product.is_store_product ? 'Store · petakan di halaman Konversi Bahan Baku dahulu' : '',
                           product.sku,
                           product.recipe_unit || product.unit
                         ].filter(Boolean).join(' · ')
@@ -660,7 +1015,6 @@ export default function RecipesPage() {
                       type="number"
                       min="0"
                       step="any"
-                      required
                       value={ingredient.quantity}
                       onChange={(event) => updateIngredient(index, { quantity: event.target.value })}
                       disabled={saving}
@@ -691,6 +1045,91 @@ export default function RecipesPage() {
                 );
               })}
             </div>
+
+            <section className="space-y-2 rounded-lg border border-amber-100 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">Bumbu campuran</h3>
+                  <p className="mt-0.5 text-[10px] text-slate-500">
+                    Pilih hasil batch bumbu yang sudah siap. Takaran mengikuti satuan hasil batch.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={addRecipeMixIngredient}
+                  disabled={saving}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-semibold text-amber-900"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Tambah bumbu
+                </button>
+              </div>
+              {recipeMixIngredients.map((ingredient, index) => {
+                const selectedMix = readyMixes.find((mix) =>
+                  String(objectId(mix)) === ingredient.mixId
+                );
+                return (
+                  <div key={`recipe-mix-${index}`} className="grid gap-2 rounded-lg bg-amber-50/60 p-3 sm:grid-cols-[minmax(0,2fr)_minmax(100px,1fr)_auto_auto] sm:items-center">
+                    <SearchableSelect
+                      ariaLabel={`Bumbu campuran resep ${index + 1}`}
+                      value={ingredient.mixId}
+                      options={readyMixes.map((mix) => ({
+                        value: String(objectId(mix)),
+                        label: mix.name,
+                        detail: `Hasil ${Number(mix.outputQuantity).toLocaleString('id-ID')} ${mix.outputUnit}`
+                      }))}
+                      onChange={(mixId) => {
+                        const mix = readyMixes.find((item) => String(objectId(item)) === mixId);
+                        updateRecipeMixIngredient(index, {
+                          mixId,
+                          unit: mix?.outputUnit || ''
+                        });
+                      }}
+                      disabled={saving}
+                      placeholder="Pilih bumbu campuran"
+                    />
+                    <input
+                      aria-label={`Takaran bumbu campuran ${index + 1}`}
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={ingredient.quantity}
+                      onChange={(event) => updateRecipeMixIngredient(index, { quantity: event.target.value })}
+                      disabled={saving}
+                      placeholder="Takaran"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                    />
+                    <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={ingredient.isDefault}
+                        onChange={(event) => updateRecipeMixIngredient(index, { isDefault: event.target.checked })}
+                        disabled={saving}
+                      />
+                      Bahan utama
+                    </label>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-500">{selectedMix?.outputUnit || ingredient.unit || 'Satuan'}</span>
+                      <button
+                        type="button"
+                        aria-label={`Hapus bumbu campuran resep ${index + 1}`}
+                        onClick={() => setRecipeMixIngredients((previous) =>
+                          previous.filter((_, itemIndex) => itemIndex !== index)
+                        )}
+                        disabled={saving}
+                        className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {!readyMixes.length && (
+                <p className="rounded-lg bg-slate-50 p-2 text-[10px] text-slate-500">
+                  Belum ada bumbu siap pakai. Tambahkan atau lengkapi bumbu campuran di panel atas.
+                </p>
+              )}
+            </section>
 
             <div className="grid gap-3 lg:grid-cols-2">
               {renderRecipeOptions('topping', toppingOptions)}
@@ -762,6 +1201,12 @@ export default function RecipesPage() {
                         {(recipe.baseIngredients || []).map((ingredient, index) => (
                           <span key={`${recipe._id}-${index}`} className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] text-slate-700">
                             {productName(ingredient)} · {Number(ingredient.quantity).toLocaleString('id-ID')} {ingredient.unit}
+                            {ingredient.isDefault ? ' · utama' : ''}
+                          </span>
+                        ))}
+                        {(recipe.mixIngredients || []).map((ingredient, index) => (
+                          <span key={`${recipe._id}-mix-${index}`} className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] text-amber-900">
+                            {ingredient.mixId?.name || ingredient.mixName || 'Bumbu campuran'} · {Number(ingredient.quantity).toLocaleString('id-ID')} {ingredient.unit}
                             {ingredient.isDefault ? ' · utama' : ''}
                           </span>
                         ))}

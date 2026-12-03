@@ -47,7 +47,7 @@ Endpoint utama dikelompokkan di bawah `/api/v1`: `auth`, `users`, `dashboard`, `
 | `/prep-stock` | Produksi prep dari resep Coffee, approval/posting stok, QR per unit, dan cetak label |
 | `/inventory/stock-variance` | Impor Excel multi-sheet/CSV, perhitungan selisih lintas pembelian-POS-SO-waste, pemetaan yang belum lengkap, validasi, dan PDF CONFIDENTIAL |
 | `/conversions` | Pemetaan produk Store ke bahan Coffee, pembuatan bahan Coffee yang belum tersedia, dan konversi satuan |
-| `/recipes` | Editor resep, bahan utama, topping/add-on opsional, serta pengelolaan bahan resep |
+| `/recipes` | Editor resep, bahan utama, topping/add-on opsional, pengelolaan bumbu campuran dan pemakaiannya di resep |
 | `/waste` | Pencatatan dan sinkronisasi waste |
 | `/laba-rugi`, `/financial-statements`, `/cash-flow`, `/cash-flow-report`, `/debt-planning`, `/overhead` | Laba rugi, neraca/laporan keuangan, arus kas, kewajiban, dan overhead |
 
@@ -95,6 +95,7 @@ Event penerimaan dibuat idempotent. Approval/posting memeriksa saldo pembelian t
 
 - Waste saat penerimaan dikirim bersama receiving; waste setelah receiving disinkronkan sebagai event tersendiri.
 - Resep dan saldo stok Coffee tetap menjadi sumber perhitungan stok menu. Store menyediakan akses integrasi resep dan stock opname, bukan ledger stok Coffee kedua.
+- Pengguna berwenang dapat membuat, mengubah, dan menghapus bumbu campuran dari halaman `/recipes`. Bumbu disimpan oleh Coffee dengan hasil batch dan bahan; resep menu hanya dapat memakai bumbu yang siap, dan takarannya harus memakai satuan hasil batch. HPP serta stok menu terkait dihitung ulang ketika bumbu berubah.
 - Halaman `/prep-stock` memakai definisi prep, gudang, batch, stok, dan unit QR milik Coffee. Posting batch melalui worker Coffee mengurangi bahan input dan menambah produk output secara transaksional; Store tidak membuat saldo prep atau QR terpisah.
 - Produksi tetap mengikuti status `DRAFT` → `PENDING_APPROVAL` → `APPROVED` → `POSTED`. QR hanya tersedia setelah stok berhasil diposting. Tombol cetak membuka dialog browser; printer stiker harus terpasang dan ukuran media dikonfigurasi pada driver printer (layout default 50 × 30 mm).
 - Di admin web Coffee, scanner USB/Bluetooth mode keyboard dapat mengirim kode lewat kolom scan yang difokuskan. Aplikasi mobile Coffee tetap menyediakan scan kamera. Keduanya mengirim scan ke API prep Coffee untuk validasi dan pengurangan stok unit.
@@ -109,6 +110,7 @@ Store memanggil endpoint Coffee berikut melalui base URL integrasi:
 |---|---|---|
 | `GET` | `/api/integration/store/inventory` | Bahan, gudang, stok, dan menu |
 | `GET` | `/api/integration/store/recipes` | Resep, bahan, dan menu |
+| `POST`, `PUT`, `DELETE` | `/api/integration/store/recipe-mixes`, `/recipe-mixes/:mixId` | Kelola bumbu campuran Coffee dan hasil batch |
 | `PUT` | `/api/integration/store/product-mappings` | Simpan atau lepas pemetaan produk |
 | `POST` | `/api/integration/store/ingredients/sync-store-product` | Buat/petakan bahan Coffee dari produk Store |
 | `POST`, `PUT` | `/api/integration/store/recipes`, `/api/integration/store/recipes/:recipeId` | Buat/perbarui resep terintegrasi |

@@ -234,6 +234,20 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
+  createCoffeeRecipeMix: (data) =>
+    fetchApi('/integration/coffee/recipe-mixes', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateCoffeeRecipeMix: (mixId, data) =>
+    fetchApi(`/integration/coffee/recipe-mixes/${encodeURIComponent(mixId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  deleteCoffeeRecipeMix: (mixId) =>
+    fetchApi(`/integration/coffee/recipe-mixes/${encodeURIComponent(mixId)}`, {
+      method: 'DELETE'
+    }),
   createWasteRecord: (data) =>
     fetchApi('/waste', {
       method: 'POST',

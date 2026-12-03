@@ -85,6 +85,23 @@ async function updateCoffeeRecipe(recipeId, body) {
   });
 }
 
+async function createCoffeeRecipeMix(body) {
+  return requestCoffee('recipe-mixes', { method: 'POST', body });
+}
+
+async function updateCoffeeRecipeMix(mixId, body) {
+  return requestCoffee(`recipe-mixes/${encodeURIComponent(mixId)}`, {
+    method: 'PUT',
+    body
+  });
+}
+
+async function deleteCoffeeRecipeMix(mixId) {
+  return requestCoffee(`recipe-mixes/${encodeURIComponent(mixId)}`, {
+    method: 'DELETE'
+  });
+}
+
 async function adjustCoffeeIngredientStock(productId, body) {
   return requestCoffee(`ingredients/${encodeURIComponent(productId)}/stock`, {
     method: 'PUT',
@@ -152,6 +169,9 @@ module.exports = {
   updateCoffeeIngredient,
   deleteCoffeeIngredient,
   updateCoffeeRecipe,
+  createCoffeeRecipeMix,
+  updateCoffeeRecipeMix,
+  deleteCoffeeRecipeMix,
   adjustCoffeeIngredientStock,
   mapStoreProductToCoffeeIngredient,
   syncStoreProductToCoffeeIngredient,

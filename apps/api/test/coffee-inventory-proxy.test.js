@@ -157,6 +157,31 @@ async function run() {
       conversion_factor: 1000
     });
 
+    await coffeeInventoryService.createCoffeeRecipeMix({
+      name: 'Sambal',
+      outputQuantity: 500,
+      outputUnit: 'gram'
+    });
+    assert.equal(
+      requests[16].url,
+      'https://coffee.test/api/integration/store/recipe-mixes'
+    );
+    assert.equal(requests[16].options.method, 'POST');
+
+    await coffeeInventoryService.updateCoffeeRecipeMix('mix/1', { outputQuantity: 250 });
+    assert.equal(
+      requests[17].url,
+      'https://coffee.test/api/integration/store/recipe-mixes/mix%2F1'
+    );
+    assert.equal(requests[17].options.method, 'PUT');
+
+    await coffeeInventoryService.deleteCoffeeRecipeMix('mix/1');
+    assert.equal(
+      requests[18].url,
+      'https://coffee.test/api/integration/store/recipe-mixes/mix%2F1'
+    );
+    assert.equal(requests[18].options.method, 'DELETE');
+
     global.fetch = async () => ({
       ok: false,
       status: 409,

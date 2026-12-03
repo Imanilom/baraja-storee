@@ -31,6 +31,9 @@ router.put('/coffee/ingredients/:productId', authenticate, authorize(...inventor
 router.delete('/coffee/ingredients/:productId', authenticate, authorize(...inventoryRoles), coffeeInventoryController.deleteIngredient);
 router.post('/coffee/recipes', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.createRecipe);
 router.put('/coffee/recipes/:recipeId', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.updateRecipe);
+router.post('/coffee/recipe-mixes', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.createRecipeMix);
+router.put('/coffee/recipe-mixes/:mixId', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.updateRecipeMix);
+router.delete('/coffee/recipe-mixes/:mixId', authenticate, authorize(...recipeManagerRoles), coffeeInventoryController.deleteRecipeMix);
 router.put('/coffee/ingredients/:productId/stock', authenticate, authorize(...inventoryRoles), coffeeInventoryController.adjustIngredientStock);
 router.put('/coffee/product-mappings', authenticate, authorize(...productMappingRoles), coffeeInventoryController.mapStoreProduct);
 router.post('/coffee/ingredients/sync-store-product', authenticate, authorize(...productMappingRoles), coffeeInventoryController.syncStoreProduct);
