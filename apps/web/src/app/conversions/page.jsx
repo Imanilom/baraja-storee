@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Plus, RefreshCw, Save, Scale } from 'lucide-react';
+import { ArrowLeftRight, Pencil, Plus, RefreshCw, Save, Scale, X } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
 import { getCoffeeCategory } from '../../lib/coffee-inventory';
@@ -52,6 +52,7 @@ export default function IngredientConversionsPage() {
   const [products, setProducts] = useState([]);
   const [coffeeIngredients, setCoffeeIngredients] = useState([]);
   const [drafts, setDrafts] = useState({});
+  const [editingMappingIds, setEditingMappingIds] = useState({});
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingProductId, setSavingProductId] = useState('');
@@ -154,6 +155,7 @@ export default function IngredientConversionsPage() {
           customInventoryUnit: ''
         }];
       })));
+      setEditingMappingIds({});
       if (syncErrors.length) {
         const examples = syncErrors.slice(0, 3).join(' ');
         setError(
@@ -200,6 +202,16 @@ export default function IngredientConversionsPage() {
       [productId]: { ...previous[productId], ...patch }
     }));
     setNotice('');
+  };
+
+  const cancelMappingEdit = (product) => {
+    const currentMapping = ingredientByStoreId.get(product._id);
+    updateDraft(product._id, {
+      amphitheaterProductId: currentMapping?.product_id || '',
+      conversionFactor: String(currentMapping?.store_unit_conversion_factor || 1),
+      inventoryUnit: currentMapping?.unit || getUnitName(product)
+    });
+    setEditingMappingIds((previous) => ({ ...previous, [product._id]: false }));
   };
 
   const saveMapping = async (product) => {
@@ -392,6 +404,7 @@ export default function IngredientConversionsPage() {
               {visibleProducts.map((product) => {
                 const draft = drafts[product._id] || {};
                 const currentMapping = ingredientByStoreId.get(product._id);
+                const isEditingMapping = Boolean(editingMappingIds[product._id]);
                 const availableIngredients = coffeeIngredients.filter((ingredient) =>
                   !ingredient.store_product_id ||
                   ingredient.store_product_id === product._id
@@ -466,7 +479,8 @@ export default function IngredientConversionsPage() {
                                   : String(suggestedFactor)
                           });
                         }}
-                        disabled={!canManage || loading || Boolean(savingProductId)}
+                        disabled={!canManage || loading || Boolean(savingProductId) ||
+                          Boolean(currentMapping && !isEditingMapping)}
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs disabled:opacity-60"
                       >
                         <option value="">Tidak dipetakan</option>
@@ -532,7 +546,9 @@ export default function IngredientConversionsPage() {
                           onChange={(event) => updateDraft(product._id, {
                             conversionFactor: event.target.value
                           })}
-                          disabled={!canManage || !draft.amphitheaterProductId || Boolean(savingProductId) || Boolean(syncingProductId)}
+                          disabled={!canManage || !draft.amphitheaterProductId ||
+                            Boolean(currentMapping && !isEditingMapping) ||
+                            Boolean(savingProductId) || Boolean(syncingProductId)}
                           aria-label={`Faktor konversi ${product.name}`}
                           className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs disabled:bg-slate-50 disabled:opacity-60"
                         />
@@ -549,23 +565,54 @@ export default function IngredientConversionsPage() {
                       )}
                     </label>
                     <div className="flex flex-col gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveMapping(product)}
-                        disabled={!canSave || loading || Boolean(syncingProductId)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {savingProductId === product._id
-                          ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                          : draft.amphitheaterProductId
-                            ? <ArrowLeftRight className="h-3.5 w-3.5" />
-                            : <Save className="h-3.5 w-3.5" />}
-                        {savingProductId === product._id
-                          ? 'Menyimpan...'
-                          : draft.amphitheaterProductId
-                            ? 'Simpan pemetaan'
-                            : 'Hapus pemetaan'}
-                      </button>
+                      {currentMapping && !isEditingMapping ? (
+                        <button
+                          type="button"
+                          onClick={() => setEditingMappingIds((previous) => ({
+                            ...previous,
+                            [product._id]: true
+                          }))}
+                          disabled={!canManage || loading || Boolean(savingProductId) ||
+                            Boolean(syncingProductId)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit pemetaan
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => saveMapping(product)}
+                            disabled={!canSave || loading || Boolean(syncingProductId)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {savingProductId === product._id
+                              ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                              : draft.amphitheaterProductId
+                                ? <ArrowLeftRight className="h-3.5 w-3.5" />
+                                : <Save className="h-3.5 w-3.5" />}
+                            {savingProductId === product._id
+                              ? 'Menyimpan...'
+                              : currentMapping
+                                ? draft.amphitheaterProductId ? 'Simpan perubahan' : 'Hapus pemetaan'
+                                : draft.amphitheaterProductId
+                                  ? 'Simpan pemetaan'
+                                  : 'Hapus pemetaan'}
+                          </button>
+                          {currentMapping && isEditingMapping && (
+                            <button
+                              type="button"
+                              onClick={() => cancelMappingEdit(product)}
+                              disabled={Boolean(savingProductId) || Boolean(syncingProductId)}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                              Batal
+                            </button>
+                          )}
+                        </>
+                      )}
                       {!currentMapping && !draft.amphitheaterProductId && (
                         <button
                           type="button"
