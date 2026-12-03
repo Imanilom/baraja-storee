@@ -1,6 +1,6 @@
 const upstreamError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
-async function requestCoffee(path, { method = 'GET', body } = {}) {
+async function requestCoffee(path, { method = 'GET', body, actor } = {}) {
   const baseUrl = process.env.BARAJA_AMPHITHEATER_API_URL;
   const secret = process.env.BARAJA_STORE_INTEGRATION_SECRET;
   if (!baseUrl || !secret) {
@@ -16,6 +16,7 @@ async function requestCoffee(path, { method = 'GET', body } = {}) {
         headers: {
           accept: 'application/json',
           authorization: `Bearer ${secret}`,
+          ...(actor?.id ? { 'x-store-actor-id': actor.id } : {}),
           ...(body ? { 'content-type': 'application/json' } : {})
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -99,6 +100,50 @@ async function syncStoreProductToCoffeeIngredient(body) {
   return requestCoffee('ingredients/sync-store-product', { method: 'POST', body });
 }
 
+async function getCoffeePrepWorkspace(actor) {
+  return requestCoffee('prep/workspace', { actor });
+}
+
+async function getCoffeePrepDefinitions(outletId, actor) {
+  return requestCoffee(`prep/definitions?outletId=${encodeURIComponent(outletId)}`, { actor });
+}
+
+async function getCoffeePrepBatches(outletId, actor) {
+  return requestCoffee(`prep/batches?outletId=${encodeURIComponent(outletId)}`, { actor });
+}
+
+async function createCoffeePrepBatch(body, actor) {
+  return requestCoffee('prep/batches', { method: 'POST', body, actor });
+}
+
+async function submitCoffeePrepBatch(batchId, body, actor) {
+  return requestCoffee(`prep/batches/${encodeURIComponent(batchId)}/submit`, {
+    method: 'POST',
+    body,
+    actor
+  });
+}
+
+async function decideCoffeePrepBatch(batchId, body, actor) {
+  return requestCoffee(`prep/batches/${encodeURIComponent(batchId)}/decision`, {
+    method: 'POST',
+    body,
+    actor
+  });
+}
+
+async function postCoffeePrepBatch(batchId, actor) {
+  return requestCoffee(`prep/batches/${encodeURIComponent(batchId)}/post`, {
+    method: 'POST',
+    body: {},
+    actor
+  });
+}
+
+async function getCoffeePrepBatchLabels(batchId, actor) {
+  return requestCoffee(`prep/batches/${encodeURIComponent(batchId)}/labels`, { actor });
+}
+
 module.exports = {
   getCoffeeInventory,
   getCoffeeRecipes,
@@ -109,5 +154,13 @@ module.exports = {
   updateCoffeeRecipe,
   adjustCoffeeIngredientStock,
   mapStoreProductToCoffeeIngredient,
-  syncStoreProductToCoffeeIngredient
+  syncStoreProductToCoffeeIngredient,
+  getCoffeePrepWorkspace,
+  getCoffeePrepDefinitions,
+  getCoffeePrepBatches,
+  createCoffeePrepBatch,
+  submitCoffeePrepBatch,
+  decideCoffeePrepBatch,
+  postCoffeePrepBatch,
+  getCoffeePrepBatchLabels
 };

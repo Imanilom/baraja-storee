@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   LogOut,
   Boxes,
+  QrCode,
   TrendingUp,
   Trash2,
   X,
@@ -80,6 +81,18 @@ const navigation = [
     href: '/inventory',
     icon: ClipboardCheck,
     roles: ['admin', 'management', 'purchasing', 'accounting', 'leader', 'receiver', 'staff']
+  },
+  {
+    name: 'Prep Stock & QR',
+    href: '/prep-stock',
+    icon: QrCode,
+    roles: ['admin', 'management']
+  },
+  {
+    name: 'Selisih Stok & Kerugian',
+    href: '/inventory/stock-variance',
+    icon: FileBarChart,
+    roles: ['admin', 'management', 'accounting', 'leader']
   },
   {
     name: 'Resep Produk',

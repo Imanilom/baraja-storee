@@ -1,5 +1,7 @@
 const inventoryService = require('./inventory.service');
 const stockOpnameService = require('./stock-opname.service');
+const stockVarianceService = require('./stock-variance.service');
+const stockVariancePdfService = require('./stock-variance-pdf.service');
 
 class InventoryController {
   async getDailyReconciliation(req, res, next) {
@@ -32,6 +34,37 @@ class InventoryController {
       res.send(file);
     } catch (error) {
       next(error);
+    }
+  }
+
+  calculateStockVariance(req, res, next) {
+    try {
+      const report = stockVarianceService.calculateStockVariance(req.body || {});
+      res.status(200).json({ success: true, data: report });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportStockVariancePdf(req, res, next) {
+    try {
+      const report = stockVarianceService.calculateStockVariance(req.body || {});
+      if (report.confirmationRequired) {
+        return res.status(409).json({
+          success: false,
+          message: 'Konfirmasi setiap harga outlier sebelum mengunduh PDF.',
+          data: { confirmationRequired: true, outliers: report.outliers }
+        });
+    }
+      const file = await stockVariancePdfService.generate(report);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="rekonsiliasi-stok-${report.period.startDate}-${report.period.endDate}.pdf"`
+      );
+      return res.send(file);
+    } catch (error) {
+      return next(error);
     }
   }
 }

@@ -91,6 +91,57 @@ async function run() {
     );
     assert.equal(requests[6].options.method, 'DELETE');
 
+    const actor = { id: '507f1f77bcf86cd799439011', name: 'Prep Manager' };
+    await coffeeInventoryService.getCoffeePrepWorkspace(actor);
+    assert.equal(requests[7].url, 'https://coffee.test/api/integration/store/prep/workspace');
+    assert.equal(requests[7].options.headers['x-store-actor-id'], actor.id);
+
+    await coffeeInventoryService.getCoffeePrepDefinitions('outlet/1', actor);
+    assert.equal(
+      requests[8].url,
+      'https://coffee.test/api/integration/store/prep/definitions?outletId=outlet%2F1'
+    );
+
+    await coffeeInventoryService.createCoffeePrepBatch({ batchNumber: 'PREP-1' }, actor);
+    assert.equal(requests[9].options.method, 'POST');
+    assert.deepEqual(JSON.parse(requests[9].options.body), { batchNumber: 'PREP-1' });
+    assert.equal(requests[9].options.headers['x-store-actor-id'], actor.id);
+
+    await coffeeInventoryService.getCoffeePrepBatchLabels('batch/1', actor);
+    assert.equal(
+      requests[10].url,
+      'https://coffee.test/api/integration/store/prep/batches/batch%2F1/labels'
+    );
+
+    await coffeeInventoryService.getCoffeePrepBatches('outlet-id', actor);
+    assert.equal(
+      requests[11].url,
+      'https://coffee.test/api/integration/store/prep/batches?outletId=outlet-id'
+    );
+
+    await coffeeInventoryService.submitCoffeePrepBatch('batch/1', {
+      actualOutputQuantity: 2
+    }, actor);
+    assert.equal(
+      requests[12].url,
+      'https://coffee.test/api/integration/store/prep/batches/batch%2F1/submit'
+    );
+    assert.equal(requests[12].options.method, 'POST');
+
+    await coffeeInventoryService.decideCoffeePrepBatch('batch/1', {
+      decision: 'approve'
+    }, actor);
+    assert.equal(
+      requests[13].url,
+      'https://coffee.test/api/integration/store/prep/batches/batch%2F1/decision'
+    );
+
+    await coffeeInventoryService.postCoffeePrepBatch('batch/1', actor);
+    assert.equal(
+      requests[14].url,
+      'https://coffee.test/api/integration/store/prep/batches/batch%2F1/post'
+    );
+
     global.fetch = async () => ({
       ok: false,
       status: 409,

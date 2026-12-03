@@ -11,6 +11,40 @@ const normalizeName = (value) => String(value || '')
   .replace(/\s+/g, ' ')
   .toLocaleLowerCase('id-ID');
 
+const normalizeUnit = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLocaleLowerCase('id-ID')
+  .replace(/[^a-z0-9]/g, '');
+
+function getKnownUnitFactor(sourceUnit, targetUnit) {
+  const aliases = {
+    kilogram: 'kg', kilograms: 'kg', kilo: 'kg', kilos: 'kg',
+    gram: 'g', grams: 'g', gr: 'g',
+    milligram: 'mg', milligrams: 'mg',
+    litre: 'l', liter: 'l', liters: 'l', litres: 'l', ltr: 'l',
+    millilitre: 'ml', milliliter: 'ml', milliliters: 'ml', millilitres: 'ml',
+    piece: 'pcs', pieces: 'pcs', pc: 'pcs', buah: 'pcs'
+  };
+  const canonicalize = (value) => {
+    const key = normalizeUnit(value);
+    return aliases[key] || key;
+  };
+  const source = canonicalize(sourceUnit);
+  const target = canonicalize(targetUnit);
+  if (!source || !target) return null;
+  if (source === target) return 1;
+  const scales = {
+    kg: ['mass', 1000], g: ['mass', 1], mg: ['mass', 0.001],
+    l: ['volume', 1000], ml: ['volume', 1], pcs: ['count', 1]
+  };
+  const sourceScale = scales[source];
+  const targetScale = scales[target];
+  if (!sourceScale || !targetScale || sourceScale[0] !== targetScale[0]) return null;
+  return sourceScale[1] / targetScale[1];
+}
+
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function findOrCreateUnit(name) {
@@ -90,12 +124,17 @@ async function findOrCreateStoreProduct(item, department) {
 }
 
 function findCoffeeIngredient(ingredients, item, product) {
+  const mapped = ingredients.find((ingredient) =>
+    String(ingredient.store_product_id || '') === product._id.toString()
+  );
+  if (mapped) return mapped;
   const sku = normalizeName(item.sku || product.sku);
   const name = normalizeName(item.name);
-  return ingredients.find((ingredient) =>
-    (sku && normalizeName(ingredient.sku) === sku) ||
-    normalizeName(ingredient.name) === name
-  );
+  return ingredients.find((ingredient) => {
+    if (ingredient.store_product_id) return false;
+    return (sku && normalizeName(ingredient.sku) === sku) ||
+      normalizeName(ingredient.name) === name;
+  });
 }
 
 function getCoffeeCategory(category) {
@@ -155,38 +194,68 @@ async function importStockOpname({ items, handledBy }) {
       }
 
       let ingredient = findCoffeeIngredient(ingredientCache, item, cached.product);
+      const storeUnitRecord = await Unit.findById(cached.product.unit_id)
+        .select('name')
+        .lean();
+      const storeUnit = storeUnitRecord?.name || '';
+      if (!storeUnit) throw new Error('Satuan produk Store belum diatur.');
       if (!cached.coffeeSynced) {
-        const storeUnit = await Unit.findById(cached.product.unit_id).select('name').lean();
-        const unitName = item.unit || storeUnit?.name;
-        if (!unitName) throw new Error('Satuan bahan tidak ditemukan di katalog Store.');
-        if (item.unit && storeUnit && normalizeName(item.unit) !== normalizeName(storeUnit.name)) {
-          throw new Error(`Satuan sheet "${item.unit}" berbeda dari satuan produk Store "${storeUnit.name}".`);
+        let conversionFactor = 1;
+        const alreadyMapped = ingredient?.store_product_id === cached.product._id.toString();
+        const coffeeUnit = ingredient?.unit || storeUnit;
+        if (ingredient && !alreadyMapped) {
+          conversionFactor = getKnownUnitFactor(storeUnit, coffeeUnit);
+          if (conversionFactor === null) {
+            throw new Error(
+              `Belum ada konversi otomatis dari ${storeUnit} ke ${coffeeUnit}. Atur faktor konversi pada halaman Konversi Bahan Baku terlebih dahulu.`
+            );
+          }
         }
-        const synced = ingredient
-          ? await coffeeInventoryService.mapStoreProductToCoffeeIngredient({
+        if (ingredient && !alreadyMapped) {
+          await coffeeInventoryService.mapStoreProductToCoffeeIngredient({
             store_product_id: cached.product._id.toString(),
             amphitheater_product_id: ingredient.product_id,
-            source_unit: unitName,
-            conversion_factor: 1
-          })
-          : await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
+            source_unit: storeUnit,
+            conversion_factor: conversionFactor
+          });
+        } else if (!ingredient) {
+          const synced = await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
             store_product_id: cached.product._id.toString(),
             sku: cached.product.sku,
             name: cached.product.name,
             category: getCoffeeCategory(item.category),
-            unit: unitName,
-            source_unit: unitName
+            unit: storeUnit,
+            source_unit: storeUnit
           });
+          if (synced?.created) results.synced_coffee += 1;
+          ingredient = {
+            ...synced,
+            unit: storeUnit,
+            store_product_id: cached.product._id.toString(),
+            store_unit_name: storeUnit,
+            store_inventory_unit: storeUnit,
+            store_unit_conversion_factor: 1
+          };
+          ingredientCache.push(ingredient);
+        } else if (alreadyMapped) {
+          conversionFactor = Number(ingredient.store_unit_conversion_factor);
+          if (!Number.isFinite(conversionFactor) || conversionFactor <= 0) {
+            throw new Error(`Faktor konversi untuk "${cached.product.name}" tidak valid.`);
+          }
+        } else {
+          ingredient = {
+            ...ingredient,
+            store_product_id: cached.product._id.toString(),
+            store_unit_name: storeUnit,
+            store_inventory_unit: coffeeUnit,
+            store_unit_conversion_factor: conversionFactor
+          };
+          const ingredientIndex = ingredientCache.findIndex((entry) =>
+            String(entry.product_id) === String(ingredient.product_id)
+          );
+          if (ingredientIndex >= 0) ingredientCache[ingredientIndex] = ingredient;
+        }
         cached.coffeeSynced = true;
-        if (synced?.created) results.synced_coffee += 1;
-        ingredient = findCoffeeIngredient(
-          [synced, ...ingredientCache].filter(Boolean),
-          item,
-          cached.product
-        );
-        if (ingredient && !ingredientCache.some((entry) =>
-          String(entry.product_id) === String(ingredient.product_id)
-        )) ingredientCache.push(ingredient);
       }
 
       if (!ingredient?.product_id) {
@@ -194,11 +263,36 @@ async function importStockOpname({ items, handledBy }) {
       }
 
       if (actualStock !== null && actualStock !== undefined && actualStock !== '') {
+        const coffeeUnit = ingredient.unit || ingredient.store_inventory_unit || storeUnit;
+        const sourceUnit = item.unit || storeUnit;
+        const mappedSourceUnit = ingredient.store_unit_name || storeUnit;
+        const mappedFactor = Number(ingredient.store_unit_conversion_factor);
+        let stockConversionFactor = 1;
+        if (normalizeUnit(sourceUnit) !== normalizeUnit(coffeeUnit)) {
+          if (normalizeUnit(sourceUnit) === normalizeUnit(mappedSourceUnit) &&
+              Number.isFinite(mappedFactor) && mappedFactor > 0) {
+            stockConversionFactor = mappedFactor;
+          } else {
+            stockConversionFactor = getKnownUnitFactor(sourceUnit, coffeeUnit);
+            if (stockConversionFactor === null) {
+              const sourceToStoreFactor = getKnownUnitFactor(sourceUnit, mappedSourceUnit);
+              if (sourceToStoreFactor !== null &&
+                  Number.isFinite(mappedFactor) && mappedFactor > 0) {
+                stockConversionFactor = sourceToStoreFactor * mappedFactor;
+              }
+            }
+            if (stockConversionFactor === null) {
+              throw new Error(
+                `Satuan stock opname "${sourceUnit}" belum dapat dikonversi ke satuan stok Baraja Coffee "${coffeeUnit}".`
+              );
+            }
+          }
+        }
         await coffeeInventoryService.adjustCoffeeIngredientStock(ingredient.product_id, {
           warehouseId,
-          actualStock: Number(actualStock),
+          actualStock: Number(actualStock) * stockConversionFactor,
           handledBy: handledBy || 'Baraja Store',
-          notes: `Stock opname import${item.sheet ? ` dari sheet ${item.sheet}` : ''}`
+          notes: `Stock opname import${item.sheet ? ` dari sheet ${item.sheet}` : ''}; ${sourceUnit} ke ${coffeeUnit} x ${stockConversionFactor}`
         });
         results.adjusted += 1;
       }

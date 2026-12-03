@@ -1,13 +1,15 @@
 # Purchasing Management System (Baraja Store)
 
-Sistem purchasing terintegrasi yang terdiri dari **Web Dashboard (Next.js)** dan **Mobile Application (React Native / Expo)** yang saling terintegrasi melalui satu backend **Modular Monolith (Node.js + Express + MongoDB)**.
+Sistem purchasing terintegrasi yang terdiri dari **Web Dashboard (Next.js)** dan **Mobile Application (Flutter)** yang saling terintegrasi melalui satu backend **Modular Monolith (Node.js + Express + MongoDB)**.
+
+Peta fitur, modul API, dan integrasi Baraja Coffee: [BARAJA_STORE_FEATURES_AND_COFFEE_INTEGRATION.md](./docs/BARAJA_STORE_FEATURES_AND_COFFEE_INTEGRATION.md).
 
 ---
 
 ## 3 Aturan Pokok Arsitektur
 
-1. **Mobile Hanya untuk Penerimaan (Receiving):**
-   - Mobile berfungsi murni sebagai **Surat Jalan Digital** untuk memverifikasi kedatangan fisik barang berdasarkan Marketlist.
+1. **Mobile untuk Operasi Lapangan:**
+   - Mobile mendukung marketlist, **Surat Jalan Digital/receiving**, inventori, resep, konversi bahan, dan profil.
    - Tidak ada checklist pembelian di mobile.
 2. **Invoice Berdasarkan Snapshot Marketlist yang Disetujui (Approved):**
    - Nilai invoice menggunakan harga dan kuantitas yang tercatat pada Marketlist, bukan hasil checklist fisik penerimaan.
@@ -46,7 +48,7 @@ purchasing-management/
 │   │   │   └── server.js
 │   │   └── test/                # Automated 16 Acceptance Criteria suite
 │   ├── web/                     # Next.js Web Dashboard
-│   └── mobile/                  # React Native / Expo Mobile Receiving
+│   └── mobile/                  # Flutter Mobile App
 ├── packages/
 │   ├── constants/               # Status enums, roles, and conditions
 │   ├── validation/              # Zod schemas for input validation
@@ -62,6 +64,7 @@ purchasing-management/
 ### 1. Prasyarat
 - Node.js >= 18
 - Docker & Docker Compose (atau MongoDB Server lokal dengan replica set)
+- Flutter SDK dan Android toolchain untuk menjalankan aplikasi mobile
 
 ### 2. Menjalankan MongoDB Replica Set
 ```bash
@@ -99,11 +102,11 @@ npm run dev:web
 - Akses di browser: `http://localhost:3000`
 - Fitur Laba Rugi OAuth 2.0: `http://localhost:3000/laba-rugi`
 
-### 7. Menjalankan Mobile App Android (React Native / Expo)
+### 7. Menjalankan Mobile App Android (Flutter)
 ```bash
 npm run dev:mobile
 ```
-- Buka aplikasi **Expo Go** pada perangkat Android lalu pindai (scan) QR code di terminal, atau tekan `a` pada terminal untuk membuka Android Emulator.
+- Siapkan perangkat Android atau emulator yang terdeteksi Flutter sebelum menjalankan perintah.
 - Di layar login tersedia tombol akses cepat atau masukkan:
   - **Email**: `receiver@baraja.com`
   - **Password**: `receiver123`

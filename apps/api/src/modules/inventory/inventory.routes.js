@@ -43,5 +43,15 @@ router.post(
   ),
   inventoryController.exportStockOpname
 );
+router.post(
+  '/stock-variance/calculate',
+  authorize(ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.ACCOUNTING, ROLES.LEADER),
+  inventoryController.calculateStockVariance
+);
+router.post(
+  '/stock-variance/pdf',
+  authorize(ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.ACCOUNTING, ROLES.LEADER),
+  inventoryController.exportStockVariancePdf
+);
 
 module.exports = router;

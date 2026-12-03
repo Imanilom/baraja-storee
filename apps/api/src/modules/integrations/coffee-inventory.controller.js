@@ -70,5 +70,59 @@ module.exports = {
         message: error.message || 'Sinkronisasi produk ke Baraja Amphitheater gagal.'
       });
     }
-  }
+  },
+  getPrepWorkspace: respond((req) =>
+    coffeeInventoryService.getCoffeePrepWorkspace({
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  getPrepDefinitions: respond((req) =>
+    coffeeInventoryService.getCoffeePrepDefinitions(req.query.outletId, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  getPrepBatches: respond((req) =>
+    coffeeInventoryService.getCoffeePrepBatches(req.query.outletId, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  createPrepBatch: respond((req) =>
+    coffeeInventoryService.createCoffeePrepBatch({
+      ...(req.body || {}),
+      notes: [req.body?.notes, `Dibuat melalui Baraja Store oleh ${req.user?.name || 'pengguna Store'}`]
+        .filter(Boolean)
+        .join(' — ')
+    }, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    }),
+    201
+  ),
+  submitPrepBatch: respond((req) =>
+    coffeeInventoryService.submitCoffeePrepBatch(req.params.batchId, req.body || {}, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  decidePrepBatch: respond((req) =>
+    coffeeInventoryService.decideCoffeePrepBatch(req.params.batchId, req.body || {}, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  postPrepBatch: respond((req) =>
+    coffeeInventoryService.postCoffeePrepBatch(req.params.batchId, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  ),
+  getPrepBatchLabels: respond((req) =>
+    coffeeInventoryService.getCoffeePrepBatchLabels(req.params.batchId, {
+      id: req.user?._id?.toString(),
+      name: req.user?.name
+    })
+  )
 };

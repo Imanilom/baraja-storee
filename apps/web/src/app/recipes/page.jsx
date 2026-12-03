@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
+import { getCoffeeCategory } from '../../lib/coffee-inventory';
 import { BookOpen, ChevronDown, Edit3, Plus, RefreshCw, Save, Search, Trash2, X } from 'lucide-react';
 
 const objectId = (value) => value?._id || value || '';
@@ -133,13 +134,49 @@ export default function RecipesPage() {
     setLoading(true);
     setError('');
     try {
-      const response = await api.getCoffeeRecipes();
+      const [response, storeProductsResponse] = await Promise.all([
+        api.getCoffeeRecipes(),
+        api.getProducts()
+      ]);
       const result = response?.data;
       if (!Array.isArray(result?.recipes) || !Array.isArray(result?.menus) ||
-          !Array.isArray(result?.products)) {
+          !Array.isArray(result?.products) || !Array.isArray(storeProductsResponse?.data)) {
         throw new Error('Amphitheater tidak mengembalikan data resep yang valid.');
       }
-      setData(result);
+      const mappedStoreProductIds = new Set(
+        result.products
+          .filter((product) => product.store_product_id)
+          .map((product) => String(product.store_product_id))
+      );
+      const coffeeProductsBySkuOrName = result.products;
+      const unlinkedStoreProducts = storeProductsResponse.data
+        .filter((product) =>
+          product.is_active !== false &&
+          !mappedStoreProductIds.has(String(product._id)) &&
+          !coffeeProductsBySkuOrName.some((coffeeProduct) =>
+            (product.sku && searchableText(coffeeProduct.sku) === searchableText(product.sku)) ||
+            searchableText(coffeeProduct.name) === searchableText(product.name)
+          )
+        )
+        .map((product) => {
+          const unit = typeof product.unit_id === 'string'
+            ? product.unit_id
+            : product.unit_id?.name || product.unit_id?.abbreviation || '';
+          return {
+            product_id: `store:${product._id}`,
+            store_product_id: String(product._id),
+            is_store_product: true,
+            name: product.name,
+            sku: product.sku,
+            unit,
+            recipe_unit: unit,
+            category: getCoffeeCategory(product)
+          };
+        });
+      setData({
+        ...result,
+        products: [...result.products, ...unlinkedStoreProducts]
+      });
     } catch (requestError) {
       setError(requestError.message || 'Gagal memuat resep Amphitheater.');
     } finally {
@@ -337,22 +374,54 @@ export default function RecipesPage() {
       };
     });
 
-    const payload = {
-      menuItemId,
-      baseIngredients: serializeIngredients(ingredients, true),
-      toppingOptions: savedToppingOptions.map((option) => ({
-        toppingName: option.toppingName.trim(),
-        ingredients: serializeIngredients(option.ingredients)
-      })),
-      addonOptions: savedAddonOptions.map((option) => ({
-        addonName: option.addonName.trim(),
-        optionLabel: option.optionLabel.trim(),
-        ingredients: serializeIngredients(option.ingredients)
-      }))
-    };
-
     setSaving(true);
     try {
+      const allIngredients = [
+        ...ingredients,
+        ...savedToppingOptions.flatMap((option) => option.ingredients),
+        ...savedAddonOptions.flatMap((option) => option.ingredients)
+      ];
+      const storeProductIds = [...new Set(allIngredients
+        .map((ingredient) => ingredient.productId)
+        .filter((productId) => productId.startsWith('store:'))
+        .map((productId) => productId.slice('store:'.length)))];
+      const coffeeProductIdsByStoreId = new Map();
+      for (const storeProductId of storeProductIds) {
+        const storeProduct = data.products.find(
+          (product) => product.store_product_id === storeProductId
+        );
+        if (!storeProduct) {
+          throw new Error('Produk Store yang dipilih tidak ditemukan untuk sinkronisasi.');
+        }
+        const response = await api.syncStoreProductToCoffeeIngredient({
+          store_product_id: storeProductId,
+          category: storeProduct.category
+        });
+        const coffeeProductId = response?.data?.product_id;
+        if (!coffeeProductId) {
+          throw new Error(`Bahan "${storeProduct.name}" belum berhasil ditambahkan ke Amphitheater.`);
+        }
+        coffeeProductIdsByStoreId.set(`store:${storeProductId}`, coffeeProductId);
+      }
+      const serializeResolvedIngredients = (items, includeDefault = false) =>
+        serializeIngredients(items, includeDefault).map((ingredient) => ({
+          ...ingredient,
+          productId: coffeeProductIdsByStoreId.get(ingredient.productId) || ingredient.productId
+        }));
+      const payload = {
+        menuItemId,
+        baseIngredients: serializeResolvedIngredients(ingredients, true),
+        toppingOptions: savedToppingOptions.map((option) => ({
+          toppingName: option.toppingName.trim(),
+          ingredients: serializeResolvedIngredients(option.ingredients)
+        })),
+        addonOptions: savedAddonOptions.map((option) => ({
+          addonName: option.addonName.trim(),
+          optionLabel: option.optionLabel.trim(),
+          ingredients: serializeResolvedIngredients(option.ingredients)
+        }))
+      };
+
       if (editingRecipe) {
         await api.updateCoffeeRecipe(editingRecipe._id, payload);
         setNotice('Resep diperbarui dan stok menu dihitung ulang di Amphitheater.');
@@ -452,7 +521,11 @@ export default function RecipesPage() {
                     options={data.products.map((item) => ({
                       value: item.product_id,
                       label: item.name,
-                      detail: [item.sku, item.recipe_unit || item.unit].filter(Boolean).join(' · ')
+                      detail: [
+                        item.is_store_product ? 'Store · otomatis ditambahkan saat resep disimpan' : '',
+                        item.sku,
+                        item.recipe_unit || item.unit
+                      ].filter(Boolean).join(' · ')
                     }))}
                     onChange={(productId) => updateOptionIngredient(kind, optionIndex, ingredientIndex, { productId })}
                     disabled={saving}
@@ -587,7 +660,11 @@ export default function RecipesPage() {
                       options={data.products.map((product) => ({
                         value: product.product_id,
                         label: product.name,
-                        detail: [product.sku, product.recipe_unit || product.unit].filter(Boolean).join(' · ')
+                        detail: [
+                          product.is_store_product ? 'Store · otomatis ditambahkan saat resep disimpan' : '',
+                          product.sku,
+                          product.recipe_unit || product.unit
+                        ].filter(Boolean).join(' · ')
                       }))}
                       onChange={(productId) => updateIngredient(index, { productId })}
                       disabled={saving}

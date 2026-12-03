@@ -174,7 +174,40 @@ export const api = {
     }),
   exportStockOpname: (data, filename) =>
     downloadAuthenticatedPostFile('/inventory/stock-opname/export', data, filename),
+  calculateStockVariance: (data) =>
+    fetchApi('/inventory/stock-variance/calculate', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  exportStockVariancePdf: (data, filename) =>
+    downloadAuthenticatedPostFile('/inventory/stock-variance/pdf', data, filename),
   getCoffeeInventory: () => fetchApi('/integration/coffee/inventory'),
+  getCoffeePrepWorkspace: () => fetchApi('/integration/coffee/prep/workspace'),
+  getCoffeePrepDefinitions: (outletId) =>
+    fetchApi(`/integration/coffee/prep/definitions?outletId=${encodeURIComponent(outletId)}`),
+  getCoffeePrepBatches: (outletId) =>
+    fetchApi(`/integration/coffee/prep/batches?outletId=${encodeURIComponent(outletId)}`),
+  createCoffeePrepBatch: (data) =>
+    fetchApi('/integration/coffee/prep/batches', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  submitCoffeePrepBatch: (batchId, data) =>
+    fetchApi(`/integration/coffee/prep/batches/${encodeURIComponent(batchId)}/submit`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  decideCoffeePrepBatch: (batchId, data) =>
+    fetchApi(`/integration/coffee/prep/batches/${encodeURIComponent(batchId)}/decision`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  postCoffeePrepBatch: (batchId) =>
+    fetchApi(`/integration/coffee/prep/batches/${encodeURIComponent(batchId)}/post`, {
+      method: 'POST'
+    }),
+  getCoffeePrepBatchLabels: (batchId) =>
+    fetchApi(`/integration/coffee/prep/batches/${encodeURIComponent(batchId)}/labels`),
   adjustCoffeeIngredientStock: (productId, data) =>
     fetchApi(`/integration/coffee/ingredients/${encodeURIComponent(productId)}/stock`, {
       method: 'PUT',

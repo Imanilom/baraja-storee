@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { downloadCsv } from '../../lib/csv-export.mjs';
 import { createProductsExportRows } from '../../lib/catalog-export.mjs';
+import { getCoffeeCategory } from '../../lib/coffee-inventory';
 
 const CREATE_AMPHITHEATER_INGREDIENT = '__create_amphitheater_ingredient__';
 const AMPHITHEATER_CATEGORIES = ['food', 'beverages', 'packaging', 'instan', 'perlengkapan'];
@@ -215,12 +216,20 @@ export default function ProductsPage() {
           return;
         }
         try {
-          if (coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT) {
+          const hasCoffeeMapping = coffeeIngredientByStoreProductId.has(editingProduct._id);
+          if (coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT ||
+              (!coffeeProductId && !hasCoffeeMapping && formData.is_active !== false)) {
             await api.syncStoreProductToCoffeeIngredient({
               store_product_id: editingProduct._id,
-              category: newCoffeeCategory
+              category: coffeeProductId === CREATE_AMPHITHEATER_INGREDIENT
+                ? newCoffeeCategory
+                : getCoffeeCategory({
+                    category: categories.find((category) =>
+                      category._id === formData.category_id
+                    )?.name
+                  })
             });
-          } else {
+          } else if (coffeeProductId || hasCoffeeMapping) {
             await api.mapStoreProductToCoffeeIngredient({
               store_product_id: editingProduct._id,
               amphitheater_product_id: coffeeProductId || null,
@@ -240,8 +249,31 @@ export default function ProductsPage() {
         }
         showToast(`Produk "${formData.name}" berhasil diperbarui`);
       } else {
-        await api.createProduct(payload);
-        showToast(`Produk "${formData.name}" berhasil ditambahkan. Edit produk untuk menghubungkan bahan Amphitheater.`);
+        const response = await api.createProduct(payload);
+        const createdProduct = response?.data;
+        if (!createdProduct?._id) {
+          throw new Error('Produk tersimpan tetapi respons tidak berisi ID produk untuk sinkronisasi.');
+        }
+        if (formData.is_active !== false) {
+          try {
+            await api.syncStoreProductToCoffeeIngredient({
+              store_product_id: createdProduct._id,
+              category: getCoffeeCategory({
+                category: categories.find((category) =>
+                  category._id === formData.category_id
+                )?.name
+              })
+            });
+            showToast(`Produk "${formData.name}" ditambahkan dan bahan Amphitheater otomatis disinkronkan.`);
+          } catch (syncError) {
+            showToast(
+              `Produk "${formData.name}" tersimpan, tetapi belum tersinkron ke Amphitheater: ${syncError.message || 'coba lagi melalui Konversi Bahan Baku.'}`,
+              'error'
+            );
+          }
+        } else {
+          showToast(`Produk "${formData.name}" ditambahkan nonaktif; bahan Amphitheater tidak dibuat.`);
+        }
       }
 
       setShowModal(false);

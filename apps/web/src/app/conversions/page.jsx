@@ -1,15 +1,51 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, RefreshCw, Save, Scale } from 'lucide-react';
+import { ArrowLeftRight, Plus, RefreshCw, Save, Scale } from 'lucide-react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
+import { getCoffeeCategory } from '../../lib/coffee-inventory';
 
 const MAPPING_ROLES = ['admin', 'management', 'purchasing', 'leader'];
 const getUnitName = (product) => {
   const unit = product?.unit_id;
-  return typeof unit === 'string' ? unit : unit?.name || product?.unit_name || '';
+  return typeof unit === 'string' ? unit : unit?.name || unit?.abbreviation || product?.unit_name || '';
 };
+
+const normalizeUnit = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .trim()
+  .toLowerCase()
+  .replace(/[^a-z0-9]/g, '');
+
+function getKnownConversionFactor(sourceUnit, targetUnit) {
+  const aliases = {
+    kilogram: 'kg', kilograms: 'kg', kilo: 'kg', kilos: 'kg',
+    gram: 'g', grams: 'g', gr: 'g',
+    milligram: 'mg', milligrams: 'mg',
+    litre: 'l', liter: 'l', liters: 'l', litres: 'l', ltr: 'l',
+    millilitre: 'ml', milliliter: 'ml', milliliters: 'ml', millilitres: 'ml',
+    piece: 'pcs', pieces: 'pcs', pc: 'pcs', buah: 'pcs'
+  };
+  const canonicalize = (value) => {
+    const key = normalizeUnit(value);
+    return aliases[key] || key;
+  };
+  const source = canonicalize(sourceUnit);
+  const target = canonicalize(targetUnit);
+  if (!source || !target) return null;
+  if (source === target) return 1;
+  const scales = {
+    kg: ['mass', 1000], g: ['mass', 1], mg: ['mass', 0.001],
+    l: ['volume', 1000], ml: ['volume', 1],
+    pcs: ['count', 1]
+  };
+  const sourceScale = scales[source];
+  const targetScale = scales[target];
+  if (!sourceScale || !targetScale || sourceScale[0] !== targetScale[0]) return null;
+  return sourceScale[1] / targetScale[1];
+}
 
 export default function IngredientConversionsPage() {
   const [products, setProducts] = useState([]);
@@ -18,6 +54,7 @@ export default function IngredientConversionsPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingProductId, setSavingProductId] = useState('');
+  const [syncingProductId, setSyncingProductId] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [currentUser, setCurrentUser] = useState(null);
@@ -31,9 +68,95 @@ export default function IngredientConversionsPage() {
         api.getCoffeeInventory()
       ]);
       const nextProducts = productsResponse?.data;
-      const nextIngredients = inventoryResponse?.data?.ingredients;
+      let nextIngredients = inventoryResponse?.data?.ingredients;
       if (!Array.isArray(nextProducts) || !Array.isArray(nextIngredients)) {
-        throw new Error('Data produk Store atau bahan Amphitheater tidak valid.');
+        throw new Error('Data produk Store atau bahan Baraja Coffee tidak valid.');
+      }
+
+      nextIngredients = [...nextIngredients];
+      const mappedStoreProductIds = new Set(
+        nextIngredients
+          .filter((ingredient) => ingredient.store_product_id)
+          .map((ingredient) => String(ingredient.store_product_id))
+      );
+      const syncErrors = [];
+      let createdCount = 0;
+      let mappedCount = 0;
+
+      for (const product of nextProducts) {
+        const storeProductId = String(product._id || '');
+        if (!storeProductId || product.is_active === false ||
+            mappedStoreProductIds.has(storeProductId)) continue;
+
+        const sourceUnit = getUnitName(product);
+        if (!sourceUnit) {
+          syncErrors.push(`${product.name}: satuan Store belum diatur.`);
+          continue;
+        }
+
+        try {
+          const normalizeName = (value) => String(value || '').trim().toLowerCase();
+          const productSku = normalizeName(product.sku);
+          const productName = normalizeName(product.name);
+          const matchingIngredient = nextIngredients.find((ingredient) =>
+            !ingredient.store_product_id &&
+            ((productSku && normalizeName(ingredient.sku) === productSku) ||
+              normalizeName(ingredient.name) === productName)
+          );
+
+          if (matchingIngredient) {
+            const factor = getKnownConversionFactor(sourceUnit, matchingIngredient.unit);
+            if (factor === null) {
+              throw new Error(
+                `konversi ${sourceUnit} ke ${matchingIngredient.unit} perlu diatur manual.`
+              );
+            }
+            await api.mapStoreProductToCoffeeIngredient({
+              store_product_id: storeProductId,
+              amphitheater_product_id: matchingIngredient.product_id,
+              source_unit: sourceUnit,
+              conversion_factor: factor
+            });
+            nextIngredients = nextIngredients.map((ingredient) =>
+              ingredient.product_id === matchingIngredient.product_id
+                ? {
+                    ...ingredient,
+                    store_product_id: storeProductId,
+                    store_unit_name: sourceUnit,
+                    store_inventory_unit: matchingIngredient.unit,
+                    store_unit_conversion_factor: factor
+                  }
+                : ingredient
+            );
+            mappedCount += 1;
+          } else {
+            const response = await api.syncStoreProductToCoffeeIngredient({
+              store_product_id: storeProductId,
+              category: getCoffeeCategory(product)
+            });
+            const synced = response?.data;
+            if (!synced?.product_id) {
+              throw new Error('Baraja Coffee tidak mengembalikan bahan yang tersinkron.');
+            }
+            nextIngredients.push({
+              product_id: synced.product_id,
+              name: synced.name || product.name,
+              sku: synced.sku || product.sku,
+              unit: sourceUnit,
+              recipe_unit: sourceUnit,
+              store_product_id: storeProductId,
+              store_unit_name: sourceUnit,
+              store_inventory_unit: sourceUnit,
+              store_unit_conversion_factor: 1
+            });
+            mappedStoreProductIds.add(storeProductId);
+            if (synced.created) createdCount += 1;
+            else mappedCount += 1;
+          }
+          mappedStoreProductIds.add(storeProductId);
+        } catch (syncError) {
+          syncErrors.push(`${product.name}: ${syncError.message || 'sinkronisasi gagal.'}`);
+        }
       }
 
       const ingredientByStoreId = new Map(
@@ -50,6 +173,19 @@ export default function IngredientConversionsPage() {
           conversionFactor: String(mappedIngredient?.store_unit_conversion_factor || 1)
         }];
       })));
+      if (syncErrors.length) {
+        const examples = syncErrors.slice(0, 3).join(' ');
+        setError(
+          `${syncErrors.length} produk Store belum tersinkron otomatis ke Amphitheater. ${examples}`
+        );
+      } else {
+        setError('');
+        if (createdCount || mappedCount) {
+          setNotice(
+            `Sinkron otomatis selesai: ${createdCount} bahan dibuat, ${mappedCount} bahan dipetakan ke Amphitheater.`
+          );
+        }
+      }
     } catch (requestError) {
       setError(requestError.message || 'Gagal memuat data konversi bahan baku.');
     } finally {
@@ -93,7 +229,7 @@ export default function IngredientConversionsPage() {
       setError(`Satuan produk Store "${product.name}" belum diatur.`);
       return;
     }
-    if (!Number.isFinite(conversionFactor) || conversionFactor <= 0) {
+    if (draft.amphitheaterProductId && (!Number.isFinite(conversionFactor) || conversionFactor <= 0)) {
       setError('Faktor konversi harus lebih besar dari nol.');
       return;
     }
@@ -117,6 +253,71 @@ export default function IngredientConversionsPage() {
     }
   };
 
+  const createCoffeeIngredient = async (product) => {
+    const sourceUnit = getUnitName(product);
+    if (!sourceUnit) {
+      setError(`Satuan produk Store "${product.name}" belum diatur.`);
+      return;
+    }
+    const normalizeName = (value) => String(value || '').trim().toLowerCase();
+    const productSku = normalizeName(product.sku);
+    const productName = normalizeName(product.name);
+    const matchingIngredient = coffeeIngredients.find((ingredient) =>
+      !ingredient.store_product_id &&
+      ((productSku && normalizeName(ingredient.sku) === productSku) ||
+        normalizeName(ingredient.name) === productName)
+    );
+    if (matchingIngredient) {
+      const factor = getKnownConversionFactor(sourceUnit, matchingIngredient.unit);
+      if (factor === null) {
+        updateDraft(product._id, {
+          amphitheaterProductId: matchingIngredient.product_id,
+          conversionFactor: ''
+        });
+        setNotice(
+          `Bahan "${matchingIngredient.name}" sudah ada di Baraja Coffee. Isi konversi manual, lalu simpan pemetaan.`
+        );
+        return;
+      }
+      setSyncingProductId(product._id);
+      setError('');
+      setNotice('');
+      try {
+        await api.mapStoreProductToCoffeeIngredient({
+          store_product_id: product._id,
+          amphitheater_product_id: matchingIngredient.product_id,
+          source_unit: sourceUnit,
+          conversion_factor: factor
+        });
+        await loadData();
+        setNotice(`Bahan "${matchingIngredient.name}" yang sudah ada berhasil dipetakan (${sourceUnit} × ${factor} ${matchingIngredient.unit}).`);
+      } catch (requestError) {
+        setError(requestError.message || `Gagal memetakan bahan "${product.name}".`);
+      } finally {
+        setSyncingProductId('');
+      }
+      return;
+    }
+
+    setSyncingProductId(product._id);
+    setError('');
+    setNotice('');
+    try {
+      const response = await api.syncStoreProductToCoffeeIngredient({
+        store_product_id: product._id,
+        category: getCoffeeCategory(product)
+      });
+      setNotice(response?.data?.created
+        ? `Bahan "${product.name}" dibuat dan dipetakan ke Baraja Coffee dengan satuan ${sourceUnit}.`
+        : `Bahan "${product.name}" yang sudah ada berhasil dipetakan ke Baraja Coffee.`);
+      await loadData();
+    } catch (requestError) {
+      setError(requestError.message || `Gagal membuat/pemetakan bahan "${product.name}" di Baraja Coffee.`);
+    } finally {
+      setSyncingProductId('');
+    }
+  };
+
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-slate-50">
       <Navbar title="Konversi Bahan Baku" />
@@ -127,8 +328,8 @@ export default function IngredientConversionsPage() {
               <Scale className="h-5 w-5 text-emerald-700" /> Konversi Bahan Baku
             </h1>
             <p className="mt-1 max-w-3xl text-xs text-slate-500">
-              Hubungkan produk pembelian Store dengan bahan Amphitheater dan tentukan jumlah satuan Amphitheater untuk setiap satu satuan Store.
-              Isi berat/isi untuk satu satuan pembelian. Contoh: 1 bungkus almond = 250 gram; penerimaan 5 bungkus menambah 5 × 250 = 1.250 gram stok.
+              Hubungkan produk pembelian Store dengan bahan Baraja Coffee. Jika bahan belum ada di Coffee, buat dari produk Store; bila satuannya berbeda, isi jumlah satuan stok Coffee untuk setiap satu satuan Store.
+              Contoh: 1 bungkus almond = 250 gram; penerimaan 5 bungkus menambah 1.250 gram stok.
             </p>
           </div>
           <button
@@ -177,7 +378,7 @@ export default function IngredientConversionsPage() {
           </div>
 
           {loading ? (
-            <p className="p-5 text-sm text-slate-500">Memuat produk dan bahan Amphitheater...</p>
+            <p className="p-5 text-sm text-slate-500">Memuat produk dan bahan Baraja Coffee...</p>
           ) : !products.length ? (
             <p className="p-5 text-sm text-slate-500">Belum ada produk di Baraja Store.</p>
           ) : !visibleProducts.length ? (
@@ -197,8 +398,9 @@ export default function IngredientConversionsPage() {
                 const conversionFactor = Number(draft.conversionFactor);
                 const canSave = canManage &&
                   (!draft.amphitheaterProductId || Boolean(getUnitName(product))) &&
-                  Number.isFinite(conversionFactor) &&
-                  conversionFactor > 0 &&
+                  (!draft.amphitheaterProductId ||
+                    (Number.isFinite(conversionFactor) && conversionFactor > 0)) &&
+                  (Boolean(draft.amphitheaterProductId) || Boolean(currentMapping)) &&
                   savingProductId !== product._id;
 
                 return (
@@ -211,14 +413,32 @@ export default function IngredientConversionsPage() {
                     </div>
                     <label className="space-y-1">
                       <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Bahan Amphitheater
+                        Bahan Baraja Coffee
                       </span>
                       <select
                         value={draft.amphitheaterProductId || ''}
-                        onChange={(event) => updateDraft(product._id, {
-                          amphitheaterProductId: event.target.value,
-                          conversionFactor: '1'
-                        })}
+                        onChange={(event) => {
+                          const selected = coffeeIngredients.find((ingredient) =>
+                            ingredient.product_id === event.target.value
+                          );
+                          const mappedFactor = selected?.store_product_id === product._id
+                            ? Number(selected.store_unit_conversion_factor)
+                            : null;
+                          const suggestedFactor = getKnownConversionFactor(
+                            getUnitName(product),
+                            selected?.unit
+                          );
+                          updateDraft(product._id, {
+                            amphitheaterProductId: event.target.value,
+                            conversionFactor: !event.target.value
+                              ? '1'
+                              : Number.isFinite(mappedFactor) && mappedFactor > 0
+                                ? String(mappedFactor)
+                                : suggestedFactor === null
+                                  ? ''
+                                  : String(suggestedFactor)
+                          });
+                        }}
                         disabled={!canManage || loading || Boolean(savingProductId)}
                         className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs disabled:opacity-60"
                       >
@@ -232,7 +452,7 @@ export default function IngredientConversionsPage() {
                     </label>
                     <label className="space-y-1">
                       <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                        Konversi: 1 {getUnitName(product) || 'satuan Store'} =
+                        Konversi stok: 1 {getUnitName(product) || 'satuan Store'} =
                       </span>
                       <div className="flex items-center gap-2">
                         <input
@@ -243,34 +463,55 @@ export default function IngredientConversionsPage() {
                           onChange={(event) => updateDraft(product._id, {
                             conversionFactor: event.target.value
                           })}
-                          disabled={!canManage || !draft.amphitheaterProductId || Boolean(savingProductId)}
+                          disabled={!canManage || !draft.amphitheaterProductId || Boolean(savingProductId) || Boolean(syncingProductId)}
                           aria-label={`Faktor konversi ${product.name}`}
                           className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs disabled:bg-slate-50 disabled:opacity-60"
                         />
                         <span className="shrink-0 text-[10px] text-slate-500">
-                          {selectedIngredient?.unit || currentMapping?.unit || 'satuan Amphitheater'}
+                          {selectedIngredient?.unit || currentMapping?.unit || 'satuan Baraja Coffee'}
                         </span>
                       </div>
+                      {draft.amphitheaterProductId && (
+                        <p className="text-[10px] text-slate-500">
+                          {getKnownConversionFactor(getUnitName(product), selectedIngredient?.unit) === null
+                            ? 'Isi konversi manual untuk satuan yang berbeda atau belum dikenal.'
+                            : 'Faktor satuan umum diisi otomatis; periksa sebelum menyimpan.'}
+                        </p>
+                      )}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => saveMapping(product)}
-                      disabled={!canSave || loading}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {savingProductId === product._id
-                        ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                        : draft.amphitheaterProductId
-                          ? <ArrowLeftRight className="h-3.5 w-3.5" />
-                          : <Save className="h-3.5 w-3.5" />}
-                      {savingProductId === product._id
-                        ? 'Menyimpan...'
-                        : draft.amphitheaterProductId
-                          ? 'Simpan'
-                          : currentMapping
-                            ? 'Hapus pemetaan'
-                            : 'Simpan'}
-                    </button>
+                    <div className="flex flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={() => saveMapping(product)}
+                        disabled={!canSave || loading || Boolean(syncingProductId)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savingProductId === product._id
+                          ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                          : draft.amphitheaterProductId
+                            ? <ArrowLeftRight className="h-3.5 w-3.5" />
+                            : <Save className="h-3.5 w-3.5" />}
+                        {savingProductId === product._id
+                          ? 'Menyimpan...'
+                          : draft.amphitheaterProductId
+                            ? 'Simpan pemetaan'
+                            : 'Hapus pemetaan'}
+                      </button>
+                      {!currentMapping && !draft.amphitheaterProductId && (
+                        <button
+                          type="button"
+                          onClick={() => createCoffeeIngredient(product)}
+                          disabled={!canManage || loading || !getUnitName(product) ||
+                            Boolean(savingProductId) || Boolean(syncingProductId)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {syncingProductId === product._id
+                            ? <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                            : <Plus className="h-3.5 w-3.5" />}
+                          {syncingProductId === product._id ? 'Memproses...' : 'Buat / hubungkan ke Baraja Coffee'}
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               })}

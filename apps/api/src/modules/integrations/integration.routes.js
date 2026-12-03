@@ -22,6 +22,7 @@ const inventoryRoles = [
 ];
 const recipeManagerRoles = [ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.LEADER];
 const productMappingRoles = [ROLES.ADMIN, ROLES.MANAGEMENT, ROLES.PURCHASING, ROLES.LEADER];
+const prepManagerRoles = [ROLES.ADMIN, ROLES.MANAGEMENT];
 
 router.get('/coffee/inventory', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getInventory);
 router.get('/coffee/recipes', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getRecipes);
@@ -33,6 +34,14 @@ router.put('/coffee/recipes/:recipeId', authenticate, authorize(...recipeManager
 router.put('/coffee/ingredients/:productId/stock', authenticate, authorize(...inventoryRoles), coffeeInventoryController.adjustIngredientStock);
 router.put('/coffee/product-mappings', authenticate, authorize(...productMappingRoles), coffeeInventoryController.mapStoreProduct);
 router.post('/coffee/ingredients/sync-store-product', authenticate, authorize(...productMappingRoles), coffeeInventoryController.syncStoreProduct);
+router.get('/coffee/prep/workspace', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getPrepWorkspace);
+router.get('/coffee/prep/definitions', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getPrepDefinitions);
+router.get('/coffee/prep/batches', authenticate, authorize(...inventoryRoles), coffeeInventoryController.getPrepBatches);
+router.post('/coffee/prep/batches', authenticate, authorize(...prepManagerRoles), coffeeInventoryController.createPrepBatch);
+router.post('/coffee/prep/batches/:batchId/submit', authenticate, authorize(...prepManagerRoles), coffeeInventoryController.submitPrepBatch);
+router.post('/coffee/prep/batches/:batchId/decision', authenticate, authorize(...prepManagerRoles), coffeeInventoryController.decidePrepBatch);
+router.post('/coffee/prep/batches/:batchId/post', authenticate, authorize(...prepManagerRoles), coffeeInventoryController.postPrepBatch);
+router.get('/coffee/prep/batches/:batchId/labels', authenticate, authorize(...prepManagerRoles), coffeeInventoryController.getPrepBatchLabels);
 
 router.post('/receipts/:id/sync', authenticate, authorize(ROLES.ADMIN, ROLES.RECEIVER, ROLES.LEADER, ROLES.PURCHASING), async (req, res) => {
   try {
