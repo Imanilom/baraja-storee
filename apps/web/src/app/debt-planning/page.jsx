@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '../../components/Navbar';
 import { api } from '../../lib/api';
+import { formatDate } from '../../lib/date-format';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -14,12 +15,6 @@ import {
 } from 'lucide-react';
 
 const formatAmount = (value) => `Rp ${(Number(value) || 0).toLocaleString('id-ID')}`;
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? '-' : date.toLocaleDateString('id-ID');
-};
 
 const getDaysUntilDue = (value) => {
   if (!value) return null;

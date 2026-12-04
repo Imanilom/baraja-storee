@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, Printer } from 'lucide-react';
+import DateInput from '../../../components/DateInput';
 import { api } from '../../../lib/api';
+import { formatDate } from '../../../lib/date-format';
 
 const getLocalDateString = () => {
   const now = new Date();
@@ -68,14 +70,7 @@ export default function DailyMarketlistPrintPage() {
     }));
   }, [report]);
 
-  const formattedDate = selectedDate
-    ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    })
-    : '';
+  const formattedDate = selectedDate ? formatDate(selectedDate) : '';
 
   return (
     <div className="min-h-screen bg-slate-100 p-4 text-slate-900 sm:p-6 print:bg-white print:p-0">
@@ -138,9 +133,8 @@ export default function DailyMarketlistPrintPage() {
           <label htmlFor="marketlist-date" className="text-xs font-semibold text-slate-600">
             Tanggal kebutuhan
           </label>
-          <input
+          <DateInput
             id="marketlist-date"
-            type="date"
             value={selectedDate}
             onChange={(event) => setSelectedDate(event.target.value)}
             className="rounded-lg border border-slate-300 px-2.5 py-2 text-xs"

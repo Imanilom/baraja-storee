@@ -2,7 +2,9 @@
 
 import { Fragment, useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api, getStoredUser } from '../../lib/api';
+import { formatDate } from '../../lib/date-format';
 import { Receipt, FileDown, Plus, CheckCircle, ShieldCheck, ExternalLink, Pencil, Save, X, RotateCcw, CalendarDays } from 'lucide-react';
 
 const toLocalDateInput = (date) => {
@@ -406,7 +408,7 @@ export default function InvoicesPage() {
                 )
                 .map((ml) => (
                   <option key={ml._id} value={ml._id}>
-                    {ml.marketlist_number} [{ml.status.toUpperCase()}] &bull; Butuh: {new Date(ml.required_date || ml.date).toLocaleDateString('id-ID')} &bull; Rp {(ml.totals?.estimated_amount || 0).toLocaleString('id-ID')}
+                    {ml.marketlist_number} [{ml.status.toUpperCase()}] &bull; Butuh: {formatDate(ml.required_date || ml.date)} &bull; Rp {(ml.totals?.estimated_amount || 0).toLocaleString('id-ID')}
                   </option>
                 ))}
             </select>
@@ -434,7 +436,7 @@ export default function InvoicesPage() {
             ) : weeklySummary ? (
               <div className="pt-2 text-xs">
                 <p className="text-slate-600">
-                  Periode: {new Date(`${invoiceDateRange.startDate}T00:00:00`).toLocaleDateString('id-ID')} – {new Date(`${invoiceDateRange.endDate}T00:00:00`).toLocaleDateString('id-ID')}
+                  Periode: {formatDate(invoiceDateRange.startDate)} – {formatDate(invoiceDateRange.endDate)}
                 </p>
                 <p className="font-semibold text-slate-700">
                   {weeklySummary.invoice_count} invoice
@@ -615,8 +617,7 @@ export default function InvoicesPage() {
             {invoicePeriod === 'daily' && (
               <label className="space-y-1 text-xs font-semibold text-slate-600">
                 <span>Tanggal</span>
-                <input
-                  type="date"
+                <DateInput
                   value={invoiceDateRange.startDate}
                   onChange={(event) => setInvoiceDateRange({
                     startDate: event.target.value,
@@ -629,10 +630,9 @@ export default function InvoicesPage() {
             {invoicePeriod === 'monthly' && (
               <label className="space-y-1 text-xs font-semibold text-slate-600">
                 <span>Bulan</span>
-                <input
-                  type="month"
-                  value={invoiceDateRange.startDate.slice(0, 7)}
-                  onChange={(event) => setInvoiceDateRange(getMonthRange(event.target.value))}
+                <DateInput
+                  value={invoiceDateRange.startDate}
+                  onChange={(event) => setInvoiceDateRange(getMonthRange(event.target.value.slice(0, 7)))}
                   className="block rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-800"
                 />
               </label>
@@ -641,8 +641,7 @@ export default function InvoicesPage() {
               <>
                 <label className="space-y-1 text-xs font-semibold text-slate-600">
                   <span>Dari tanggal (Sabtu)</span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={invoiceDateRange.startDate}
                     onChange={(event) => {
                       setWeeklyCreditAmount('');
@@ -657,8 +656,7 @@ export default function InvoicesPage() {
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-slate-600">
                   <span>Sampai tanggal (Jumat)</span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={invoiceDateRange.endDate}
                     onChange={(event) => {
                       setWeeklyCreditAmount('');
@@ -677,8 +675,7 @@ export default function InvoicesPage() {
               <>
                 <label className="space-y-1 text-xs font-semibold text-slate-600">
                   <span>Dari tanggal</span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={invoiceDateRange.startDate}
                     onChange={(event) => setInvoiceDateRange((range) => ({
                       ...range,
@@ -689,8 +686,7 @@ export default function InvoicesPage() {
                 </label>
                 <label className="space-y-1 text-xs font-semibold text-slate-600">
                   <span>Sampai tanggal</span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={invoiceDateRange.endDate}
                     onChange={(event) => setInvoiceDateRange((range) => ({
                       ...range,
@@ -790,7 +786,7 @@ export default function InvoicesPage() {
                           ].join(', ') || inv.supplier_id?.name || 'Supplier Rekanan'}
                         </td>
                         <td className="px-6 py-4 text-slate-500">
-                          {new Date(inv.invoice_date).toLocaleDateString('id-ID')}
+                          {formatDate(inv.invoice_date)}
                         </td>
                         <td className="px-6 py-4 text-slate-600">
                           {inv.items?.filter((item) => item.purchased !== false).length || 0} item dibeli

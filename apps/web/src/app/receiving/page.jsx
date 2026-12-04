@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
 import { api } from '../../lib/api';
+import { formatDate, formatDateTime } from '../../lib/date-format';
 import { Truck, CheckCircle2, AlertTriangle, FileText, Smartphone, Pencil, Save, X, RefreshCw } from 'lucide-react';
 
 export default function ReceivingMonitorPage() {
@@ -165,7 +166,7 @@ export default function ReceivingMonitorPage() {
                       </span>
                     </div>
                     <p className="text-slate-500 text-[11px]">
-                      Kebutuhan: {new Date(ml.required_date || ml.date).toLocaleDateString('id-ID')}
+                      Kebutuhan: {formatDate(ml.required_date || ml.date)}
                     </p>
                     <p className="text-slate-600 font-semibold mt-1">
                       {ml.totals?.total_items} jenis barang &bull; Rp {(ml.totals?.estimated_amount || 0).toLocaleString('id-ID')}
@@ -274,7 +275,7 @@ export default function ReceivingMonitorPage() {
                                 </button>
                               )}
                             <span className="text-[11px] text-slate-500 font-normal">
-                              {new Date(rcv.received_at).toLocaleString('id-ID')} &bull; Petugas: {rcv.received_by?.name}
+                              {formatDateTime(rcv.received_at)} &bull; Petugas: {rcv.received_by?.name}
                             </span>
                             {selectedMl.status !== 'cancelled' &&
                               rcv.status !== 'cancelled' &&

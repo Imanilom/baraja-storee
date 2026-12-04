@@ -2,9 +2,11 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import PurchaseReconciliationModal from '../../components/PurchaseReconciliationModal';
 import { api, downloadCashFlowPdf } from '../../lib/api';
 import { getDateRange } from '../../lib/date-range';
+import { formatDate, formatDateTime } from '../../lib/date-format';
 import { createCashFlowExportRows } from '../../lib/cash-flow-export.mjs';
 import {
   Landmark, Wallet, ArrowDownRight, ArrowUpRight, ArrowLeftRight,
@@ -29,9 +31,7 @@ const dateRangeQuery = (startDate, endDate) => {
   return `startDate=${encodeURIComponent(start.toISOString())}&endDate=${encodeURIComponent(end.toISOString())}`;
 };
 const fmtDate = (d) => {
-  if (!d) return '-';
-  const date = new Date(d);
-  return `${date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} ${date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
+  return formatDateTime(d);
 };
 
 export default function CashFlowPage() {
@@ -210,7 +210,7 @@ export default function CashFlowPage() {
       if (format === 'pdf') {
         await downloadCashFlowPdf({
           title: 'Mutasi Arus Kas',
-          subtitle: `Periode ${startDate} sampai ${endDate} · Filter ${activeTab}`,
+          subtitle: `Periode ${formatDate(startDate)} sampai ${formatDate(endDate)} · Filter ${activeTab}`,
           summary: [
             ['Saldo kas tunai (Rp)', Number(closing.current_cash_balance) || 0],
             ['Saldo rekening bank (Rp)', Number(closing.current_bank_balance) || 0],
@@ -646,9 +646,8 @@ export default function CashFlowPage() {
               <option value="daily">Harian</option>
               <option value="weekly">Mingguan</option>
             </select>
-            <input
+            <DateInput
               id="cash-flow-day"
-              type="date"
               aria-label={filterPeriod === 'daily' ? 'Pilih tanggal arus kas' : 'Pilih tanggal dalam minggu arus kas'}
               value={filterDate}
               onChange={(e) => {
@@ -659,7 +658,7 @@ export default function CashFlowPage() {
             <span className="text-xs text-slate-500">
               {(() => {
                 const range = getDateRange(filterDate, filterPeriod);
-                return `${range.startDate} – ${range.endDate}`;
+                return `${formatDate(range.startDate)} – ${formatDate(range.endDate)}`;
               })()}
             </span>
             <button

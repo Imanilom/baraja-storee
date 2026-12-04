@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Navbar from '../components/Navbar';
 import Link from 'next/link';
 import { api, getStoredUser } from '../lib/api';
+import { formatDate } from '../lib/date-format';
 import {
   ClipboardList,
   Clock,
@@ -187,7 +188,7 @@ export default function DashboardPage() {
                     <tr key={ml._id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-6 py-3.5 font-bold text-slate-800">{ml.marketlist_number}</td>
                       <td className="px-6 py-3.5 text-slate-600">
-                        {new Date(ml.required_date || ml.date).toLocaleDateString('id-ID')}
+                        {formatDate(ml.required_date || ml.date)}
                       </td>
                       <td className="px-6 py-3.5 text-slate-600">{ml.location_id?.name || 'Gudang Pusat'}</td>
                       <td className="px-6 py-3.5 text-slate-600 font-medium">

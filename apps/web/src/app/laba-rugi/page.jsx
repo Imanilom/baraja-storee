@@ -2,8 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
+import { formatDate } from '../../lib/date-format';
 import {
   DollarSign,
   TrendingUp,
@@ -117,17 +119,18 @@ export default function LabaRugiPage() {
 
             {(period === 'daily' || period === 'weekly' || period === 'monthly') && (
               <>
-                <input
-                  type={period === 'monthly' ? 'month' : 'date'}
+                <DateInput
                   aria-label={period === 'daily'
                     ? 'Pilih tanggal laporan'
                     : period === 'weekly'
                       ? 'Pilih tanggal dalam minggu laporan'
                       : 'Pilih bulan laporan'}
-                  value={period === 'monthly' ? selectedDate.slice(0, 7) : selectedDate}
+                  value={selectedDate}
                   onChange={(e) => {
                     if (e.target.value) {
-                      setSelectedDate(period === 'monthly' ? `${e.target.value}-01` : e.target.value);
+                      setSelectedDate(period === 'monthly'
+                        ? `${e.target.value.slice(0, 7)}-01`
+                        : e.target.value);
                     }
                   }}
                   className="text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
@@ -135,7 +138,7 @@ export default function LabaRugiPage() {
                 <span className="text-[11px] text-slate-500">
                   {(() => {
                     const range = getDateRange(selectedDate, period);
-                    return `${range.startDate} – ${range.endDate}`;
+                    return `${formatDate(range.startDate)} – ${formatDate(range.endDate)}`;
                   })()}
                 </span>
               </>
@@ -382,7 +385,7 @@ export default function LabaRugiPage() {
                                 <span className="block text-slate-400">
                                   Terakhir: {ingredient.latest_supplier_name || 'supplier tidak tercatat'}
                                   {ingredient.latest_purchase_date
-                                    ? ` · ${new Date(ingredient.latest_purchase_date).toLocaleDateString('id-ID')}`
+                                    ? ` · ${formatDate(ingredient.latest_purchase_date)}`
                                     : ''}
                                   {ingredient.latest_purchase_number ? ` · ${ingredient.latest_purchase_number}` : ''}
                                 </span>

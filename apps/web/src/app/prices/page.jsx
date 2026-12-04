@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Navbar from '../../components/Navbar';
 import { api } from '../../lib/api';
+import { formatDate } from '../../lib/date-format';
 import { downloadCsv } from '../../lib/csv-export.mjs';
 import { createLatestPricesExportRows } from '../../lib/catalog-export.mjs';
 import { Download, RefreshCw, TrendingDown, TrendingUp } from 'lucide-react';
@@ -104,7 +105,7 @@ export default function PricesPage() {
                         <td className="px-4 py-3 font-semibold text-slate-800">{entry.product?.name || 'Produk'}<div className="text-[10px] font-normal text-slate-500">{entry.product?.sku || '-'}</div></td>
                         <td className="px-4 py-3 font-bold text-emerald-700">{money(entry.latest_price)}<div className="text-[10px] font-normal text-slate-500">/{entry.product_unit?.abbreviation || entry.product_unit?.name || 'unit'}</div></td>
                         <td className="px-4 py-3 text-slate-600">{entry.supplier?.name || '-'}</td>
-                        <td className="px-4 py-3 text-slate-600">{entry.recorded_at ? new Date(entry.recorded_at).toLocaleDateString('id-ID') : '-'}</td>
+                        <td className="px-4 py-3 text-slate-600">{formatDate(entry.recorded_at)}</td>
                         <td className="px-4 py-3 text-indigo-700">{entry.source === 'purchase' ? 'Pembelian' : entry.source === 'marketlist' ? 'Marketlist' : entry.source || '-'}</td>
                       </tr>
                     ))}
@@ -137,13 +138,13 @@ export default function PricesPage() {
                   {chartHistory.map((entry, index) => {
                     const value = Number(entry.price) || 0;
                     const height = maxPrice === minPrice ? 70 : 20 + ((value - minPrice) / (maxPrice - minPrice)) * 80;
-                    return <div key={entry._id} title={`${money(value)} · ${new Date(entry.recorded_at).toLocaleDateString('id-ID')}`} className="flex-1 rounded-t bg-amber-500 hover:bg-amber-600" style={{ height: `${height}%` }} />;
+                    return <div key={entry._id} title={`${money(value)} · ${formatDate(entry.recorded_at)}`} className="flex-1 rounded-t bg-amber-500 hover:bg-amber-600" style={{ height: `${height}%` }} />;
                   })}
                 </div>
                 <div className="mt-3 max-h-56 space-y-2 overflow-auto">
                   {history.map((entry) => (
                     <div key={entry._id} className="flex items-center justify-between border-b border-slate-100 pb-2 text-xs">
-                      <span className="text-slate-500">{new Date(entry.recorded_at).toLocaleDateString('id-ID')} · {entry.supplier_id?.name || (entry.source === 'purchase' ? 'Pembelian' : 'Harga tercatat')}</span>
+                      <span className="text-slate-500">{formatDate(entry.recorded_at)} · {entry.supplier_id?.name || (entry.source === 'purchase' ? 'Pembelian' : 'Harga tercatat')}</span>
                       <strong className="text-slate-800">{money(entry.price)}</strong>
                     </div>
                   ))}

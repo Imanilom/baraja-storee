@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Navbar from '../../components/Navbar';
 import { api, getStoredUser } from '../../lib/api';
+import { formatDate } from '../../lib/date-format';
 import {
   CheckCircle2,
   XCircle,
@@ -265,7 +266,7 @@ export default function ApprovalsPage() {
                       <tr key={ml._id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="px-6 py-3.5 font-bold font-mono text-slate-900">{ml.marketlist_number}</td>
                         <td className="px-6 py-3.5 text-slate-600">
-                          {ml.needed_date ? new Date(ml.needed_date).toLocaleDateString('id-ID') : '-'}
+                          {formatDate(ml.needed_date)}
                         </td>
                         <td className="px-6 py-3.5">
                           <span className="font-medium text-slate-800">{ml.created_by?.name || 'Staff'}</span>
@@ -312,7 +313,7 @@ export default function ApprovalsPage() {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
-                      <span>Dibutuhkan: {ml.needed_date ? new Date(ml.needed_date).toLocaleDateString('id-ID') : '-'}</span>
+                      <span>Dibutuhkan: {formatDate(ml.needed_date)}</span>
                       <button
                         onClick={() => handleOpenReview(ml._id)}
                         className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1"

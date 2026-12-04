@@ -1,5 +1,7 @@
 'use client';
 
+import DateInput from '../../../components/DateInput';
+import { formatDate } from '../../../lib/date-format';
 import { useMemo, useState } from 'react';
 import Navbar from '../../../components/Navbar';
 import { api } from '../../../lib/api';
@@ -235,10 +237,10 @@ export default function StockVariancePage() {
           <div className="space-y-3">
             <h2 className="font-bold text-slate-900">Periode & surat internal</h2>
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-xs text-slate-600">Periode mulai<input type="date" value={settings.startDate} onChange={(event) => updateSetting('startDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
-              <label className="text-xs text-slate-600">Periode akhir<input type="date" value={settings.endDate} onChange={(event) => updateSetting('endDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
-              <label className="text-xs text-slate-600">Tanggal surat<input type="date" value={settings.issueDate} onChange={(event) => updateSetting('issueDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
-              <label className="text-xs text-slate-600">Batas pengiriman<input type="date" value={settings.dueDate} onChange={(event) => updateSetting('dueDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">Periode mulai<DateInput value={settings.startDate} onChange={(event) => updateSetting('startDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">Periode akhir<DateInput value={settings.endDate} onChange={(event) => updateSetting('endDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">Tanggal surat<DateInput value={settings.issueDate} onChange={(event) => updateSetting('issueDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
+              <label className="text-xs text-slate-600">Batas pengiriman<DateInput value={settings.dueDate} onChange={(event) => updateSetting('dueDate', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
               <label className="col-span-2 text-xs text-slate-600">Penerima<input value={settings.recipient} onChange={(event) => updateSetting('recipient', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
               <label className="text-xs text-slate-600">Nama COO<input value={settings.cooName} onChange={(event) => updateSetting('cooName', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
               <label className="text-xs text-slate-600">Manajer Produk<input value={settings.productManagerName} onChange={(event) => updateSetting('productManagerName', event.target.value)} className="mt-1 w-full rounded border p-2 text-sm" /></label>
@@ -335,7 +337,7 @@ export default function StockVariancePage() {
             )}
 
             <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-              <h2 className="p-4 font-bold text-slate-900">Rincian selisih per bahan/menu · {report.period.startDate} - {report.period.endDate}</h2>
+              <h2 className="p-4 font-bold text-slate-900">Rincian selisih per bahan/menu · {formatDate(report.period.startDate)} - {formatDate(report.period.endDate)}</h2>
               <div className="max-h-[34rem] overflow-auto">
                 <table className="min-w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-100">

@@ -2,16 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
+import { formatDate as formatDisplayDate } from '../../lib/date-format';
+import { formatDateInput } from '../../lib/date-range';
 import { api } from '../../lib/api';
 import { AlertTriangle, Plus, RefreshCw, Search, ClipboardList } from 'lucide-react';
 
-const today = () => new Date().toLocaleDateString('en-CA');
+const today = () => formatDateInput(new Date());
 const money = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
-const formatDate = (value) => {
-  if (!value) return '-';
-  const parsedDate = new Date(value);
-  return Number.isNaN(parsedDate.getTime()) ? '-' : parsedDate.toLocaleDateString('id-ID');
-};
+const formatDate = (value) => formatDisplayDate(value);
 
 export default function WastePage() {
   const [records, setRecords] = useState([]);
@@ -399,7 +398,7 @@ export default function WastePage() {
                 <input type="number" min="0.000001" step="any" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
               </label>
               <label className="block text-xs font-semibold text-slate-600">Tanggal
-                <input type="date" value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                <DateInput value={date} onChange={(event) => setDate(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
               </label>
             </div>
             <div className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
@@ -423,7 +422,7 @@ export default function WastePage() {
                   <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3">Tanggal / Produk / PO</th><th className="px-4 py-3">Jumlah</th><th className="px-4 py-3">Harga beli/unit</th><th className="px-4 py-3">Nilai</th><th className="px-4 py-3">Alasan</th><th className="px-4 py-3">Sinkronisasi Coffee</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {records.map((record) => <tr key={record._id}>
-                      <td className="px-4 py-3 font-semibold text-slate-800">{record.product_name}<div className="text-[10px] font-normal text-slate-500">{new Date(record.wasted_at).toLocaleDateString('id-ID')} · {record.marketlist_id?.marketlist_number || 'Tanpa Marketlist'}</div></td>
+                      <td className="px-4 py-3 font-semibold text-slate-800">{record.product_name}<div className="text-[10px] font-normal text-slate-500">{formatDate(record.wasted_at)} · {record.marketlist_id?.marketlist_number || 'Tanpa Marketlist'}</div></td>
                       <td className="px-4 py-3 text-slate-600">{record.quantity} {record.unit_name}</td>
                       <td className="px-4 py-3 text-slate-600">{money(record.unit_purchase_price)}</td>
                       <td className="px-4 py-3 font-bold text-rose-700">{money(record.total_cost)}</td>

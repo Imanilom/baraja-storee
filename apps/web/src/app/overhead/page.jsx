@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api } from '../../lib/api';
+import { formatDate } from '../../lib/date-format';
 import {
   Wallet,
   Plus,
@@ -500,11 +502,7 @@ export default function OverheadPage() {
                       return (
                         <tr key={item._id} className="hover:bg-slate-50/80 transition">
                           <td className="py-3.5 px-4 font-medium text-slate-600 whitespace-nowrap">
-                            {new Date(item.expense_date).toLocaleDateString('id-ID', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })}
+                            {formatDate(item.expense_date)}
                           </td>
                           <td className="py-3.5 px-4">
                             <div className="font-bold text-slate-800">{item.title}</div>
@@ -539,10 +537,7 @@ export default function OverheadPage() {
                               {item.due_date && item.payment_status !== 'paid' && (
                                 <div className="text-[10px] text-rose-600 font-semibold">
                                   Jatuh Tempo:{' '}
-                                  {new Date(item.due_date).toLocaleDateString('id-ID', {
-                                    day: 'numeric',
-                                    month: 'short'
-                                  })}
+                                  {formatDate(item.due_date)}
                                 </div>
                               )}
                             </div>
@@ -672,11 +667,7 @@ export default function OverheadPage() {
                               {item.due_date ? (
                                 <div className="space-y-0.5">
                                   <div className="font-bold text-slate-700">
-                                    {new Date(item.due_date).toLocaleDateString('id-ID', {
-                                      day: 'numeric',
-                                      month: 'short',
-                                      year: 'numeric'
-                                    })}
+                                    {formatDate(item.due_date)}
                                   </div>
                                   {new Date(item.due_date) < new Date() && (
                                     <span className="text-[10px] text-rose-600 font-bold">
@@ -869,8 +860,7 @@ export default function OverheadPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Tanggal Pengeluaran</label>
-                    <input
-                      type="date"
+                    <DateInput
                       value={formData.expense_date}
                       onChange={(e) => setFormData({ ...formData, expense_date: e.target.value })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none text-xs"
@@ -935,8 +925,7 @@ export default function OverheadPage() {
                           <label className="block font-semibold text-rose-700 mb-1">
                             Tanggal Jatuh Tempo <span className="text-rose-500">*</span>
                           </label>
-                          <input
-                            type="date"
+                          <DateInput
                             required
                             value={formData.due_date}
                             onChange={(e) => setFormData({ ...formData, due_date: e.target.value })}
@@ -1105,8 +1094,7 @@ export default function OverheadPage() {
 
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">Tanggal Bayar</label>
-                    <input
-                      type="date"
+                    <DateInput
                       value={paymentData.paid_at}
                       onChange={(e) => setPaymentData({ ...paymentData, paid_at: e.target.value })}
                       className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 outline-none"
@@ -1192,11 +1180,7 @@ export default function OverheadPage() {
                   <div>
                     <span className="text-slate-500">Tanggal Pengeluaran:</span>
                     <p className="font-bold text-slate-800">
-                      {new Date(selectedOverhead.expense_date).toLocaleDateString('id-ID', {
-                        day: 'numeric',
-                        month: 'long',
-                        year: 'numeric'
-                      })}
+                      {formatDate(selectedOverhead.expense_date)}
                     </p>
                   </div>
                 </div>
@@ -1235,11 +1219,7 @@ export default function OverheadPage() {
                         <div className="space-y-0.5">
                           <div className="font-bold text-emerald-700">{formatRupiah(pay.amount)}</div>
                           <div className="text-[11px] text-slate-400">
-                            {new Date(pay.paid_at).toLocaleDateString('id-ID', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric'
-                            })}{' '}
+                            {formatDate(pay.paid_at)}{' '}
                             • {pay.payment_method === 'bank' || pay.payment_method === 'transfer' ? '🏦 Rekening Bank' : '💵 Kas Tunai'}
                             {pay.reference_number && ` • Ref: ${pay.reference_number}`}
                           </div>

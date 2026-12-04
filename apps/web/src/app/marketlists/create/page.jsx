@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Navbar from '../../../components/Navbar';
+import DateInput from '../../../components/DateInput';
+import { formatDate } from '../../../lib/date-format';
 import Link from 'next/link';
 import { api } from '../../../lib/api';
 import {
@@ -307,7 +309,7 @@ export default function CreateMarketlistPage() {
             className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-xs"
           >
             <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Tgl Butuh: {new Date(requiredDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</span>
+            <span>Tgl Butuh: {formatDate(requiredDate)}</span>
             {showMeta ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
@@ -320,8 +322,7 @@ export default function CreateMarketlistPage() {
                 <label className="block font-bold text-slate-700 mb-1">
                   Tanggal Pengajuan
                 </label>
-                <input
-                  type="date"
+                <DateInput
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 font-medium"
@@ -331,8 +332,7 @@ export default function CreateMarketlistPage() {
                 <label className="block font-bold text-slate-700 mb-1">
                   Tanggal Kebutuhan (Wajib)
                 </label>
-                <input
-                  type="date"
+                <DateInput
                   value={requiredDate}
                   onChange={(e) => setRequiredDate(e.target.value)}
                   className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-emerald-500 font-bold text-emerald-800"

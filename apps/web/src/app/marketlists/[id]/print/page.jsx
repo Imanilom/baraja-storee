@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '../../../../lib/api';
+import { formatDate } from '../../../../lib/date-format';
 import {
   Printer,
   ArrowLeft,
@@ -296,12 +297,7 @@ export default function MarketlistPrintPage() {
           {/* Compact 1-line Meta Strip */}
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mt-1.5 pt-1.5 border-t border-slate-300 text-[10px] text-slate-700 print:text-black">
             <div>
-              <strong>Tgl Kebutuhan:</strong> {new Date(marketlist.required_date || marketlist.date).toLocaleDateString('id-ID', {
-                weekday: 'short',
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric'
-              })}
+              <strong>Tgl Kebutuhan:</strong> {formatDate(marketlist.required_date || marketlist.date)}
             </div>
             <div>
               <strong>Gudang:</strong> {marketlist.location_id?.name || 'Gudang Pusat'}

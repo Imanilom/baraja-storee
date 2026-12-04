@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
+import { formatDate } from '../../lib/date-format';
 import Link from 'next/link';
 import { api, getStoredUser } from '../../lib/api';
 import {
@@ -342,7 +343,7 @@ export default function MarketlistPage() {
                     <tr key={ml._id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="px-6 py-4 font-bold text-slate-900 font-mono">{ml.marketlist_number}</td>
                       <td className="px-6 py-4 text-slate-600">
-                        {new Date(ml.required_date || ml.date).toLocaleDateString('id-ID')}
+                        {formatDate(ml.required_date || ml.date)}
                       </td>
                       <td className="px-6 py-4 text-slate-600">{ml.location_id?.name || 'Gudang Pusat'}</td>
                       <td className="px-6 py-4 text-slate-600">{ml.created_by?.name || '-'}</td>
@@ -457,7 +458,7 @@ export default function MarketlistPage() {
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span>Dibutuhkan: {new Date(ml.required_date || ml.date).toLocaleDateString('id-ID')} ({ml.totals?.total_items || 0} item)</span>
+                    <span>Dibutuhkan: {formatDate(ml.required_date || ml.date)} ({ml.totals?.total_items || 0} item)</span>
                     <div className="flex items-center gap-1.5">
                       <Link
                         href={`/marketlists/${ml._id}/print`}
@@ -601,7 +602,7 @@ export default function MarketlistPage() {
                   <div>
                     <span className="text-slate-400 text-[11px]">Tanggal Kebutuhan:</span>
                     <p className="font-semibold text-slate-800">
-                      {new Date(selectedMl.required_date || selectedMl.date).toLocaleDateString('id-ID')}
+                      {formatDate(selectedMl.required_date || selectedMl.date)}
                     </p>
                   </div>
                   <div>

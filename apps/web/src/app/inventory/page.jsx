@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api, getStoredUser } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
+import { formatDate, formatDateTime } from '../../lib/date-format';
 import { CalendarDays, PackageCheck, ReceiptText, ShoppingCart, Trash2, RefreshCw, Wallet, ClipboardCheck, Upload, Download, FileSpreadsheet } from 'lucide-react';
 
 const reconciliationParams = (date, period) => {
@@ -14,9 +16,7 @@ const reconciliationParams = (date, period) => {
 };
 const quantity = (amount, unit) => `${Number(amount || 0).toLocaleString('id-ID')} ${unit || ''}`.trim();
 const money = (amount) => `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
-const timestamp = (value) => value
-  ? new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
-  : '-';
+const timestamp = (value) => formatDateTime(value);
 const eventLabels = {
   po: 'PO / dibeli',
   received: 'Diterima',
@@ -429,18 +429,19 @@ export default function InventoryPage() {
               <option value="weekly">Mingguan</option>
               <option value="monthly">Bulanan</option>
             </select>
-            <input
+            <DateInput
               id="inventory-day"
-              type={period === 'monthly' ? 'month' : 'date'}
               aria-label={period === 'daily'
                 ? 'Pilih tanggal rekonsiliasi'
                 : period === 'weekly'
                   ? 'Pilih tanggal dalam minggu rekonsiliasi'
                   : 'Pilih bulan rekonsiliasi'}
-              value={period === 'monthly' ? date.slice(0, 7) : date}
+              value={date}
               onChange={(event) => {
                 if (event.target.value) {
-                  setDate(period === 'monthly' ? `${event.target.value}-01` : event.target.value);
+                  setDate(period === 'monthly'
+                    ? `${event.target.value.slice(0, 7)}-01`
+                    : event.target.value);
                 }
               }}
               className="rounded-lg border border-slate-200 bg-white p-2 text-xs"
@@ -448,7 +449,7 @@ export default function InventoryPage() {
             <span className="text-[11px] text-slate-500">
               {(() => {
                 const range = getDateRange(date, period);
-                return `${range.startDate} – ${range.endDate}`;
+                return `${formatDate(range.startDate)} – ${formatDate(range.endDate)}`;
               })()}
             </span>
             <button type="button" onClick={load} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">

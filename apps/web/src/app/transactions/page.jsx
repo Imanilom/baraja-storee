@@ -2,8 +2,10 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
+import { formatDate, formatDateTime } from '../../lib/date-format';
 import {
   ShoppingCart, Plus, Eye, X, Package, Calendar, CreditCard, ChevronLeft,
   FileText, Store, ClipboardList, AlertTriangle, CheckCircle2,
@@ -58,7 +60,7 @@ const debtStatusLabel = (status) => {
 };
 
 const fmt = (v) => `Rp ${(v || 0).toLocaleString('id-ID')}`;
-const fmtDate = (d) => d ? new Date(d).toLocaleDateString('id-ID') : '-';
+const fmtDate = (d) => formatDate(d);
 const getMarketlistLabel = (marketlist) => {
   if (!marketlist) return 'Tanpa Marketlist';
   if (typeof marketlist === 'string') return marketlist;
@@ -1261,8 +1263,7 @@ export default function TransactionsPage() {
               </select>
               {(filterPeriod === 'daily' || filterPeriod === 'weekly') && (
                 <>
-                  <input
-                    type="date"
+                  <DateInput
                     aria-label={filterPeriod === 'daily' ? 'Pilih tanggal transaksi' : 'Pilih tanggal dalam minggu transaksi'}
                     value={filterDate}
                     onChange={(e) => {
@@ -1276,15 +1277,14 @@ export default function TransactionsPage() {
                   <span className="text-[11px] text-slate-500">
                     {(() => {
                       const range = getDateRange(filterDate, filterPeriod);
-                      return `${range.startDate} – ${range.endDate}`;
+                      return `${formatDate(range.startDate)} – ${formatDate(range.endDate)}`;
                     })()}
                   </span>
                 </>
               )}
               {filterPeriod === 'custom' && (
                 <>
-                  <input
-                    type="date"
+                  <DateInput
                     aria-label="Tanggal mulai transaksi"
                     value={filterStartDate}
                     onChange={(e) => {
@@ -1293,8 +1293,7 @@ export default function TransactionsPage() {
                     }}
                     className="text-xs p-2 bg-white border border-slate-200 rounded-lg"
                   />
-                  <input
-                    type="date"
+                  <DateInput
                     aria-label="Tanggal akhir transaksi"
                     value={filterEndDate}
                     onChange={(e) => {
@@ -1473,7 +1472,7 @@ export default function TransactionsPage() {
                     <option value="">{entryMode === 'manual' ? '-- Tanpa Marketlist (tidak masuk stok) --' : '-- Pilih Marketlist untuk Transaksi Belanja --'}</option>
                     {filteredMLs.map((ml) => {
                       const meta = getMlStatusMeta(ml.status);
-                      const reqDateStr = new Date(ml.required_date || ml.date).toLocaleDateString('id-ID');
+                      const reqDateStr = formatDate(ml.required_date || ml.date);
                       const estStr = fmt(ml.estimated_total || ml.totals?.estimated_amount);
                       const productMatches = (ml.items || [])
                         .filter((item) => item.item_status !== 'rejected')
@@ -1718,8 +1717,7 @@ export default function TransactionsPage() {
                           <Calendar className="w-3.5 h-3.5 inline mr-1" />
                           Tanggal Pembelian
                         </label>
-                        <input
-                          type="date"
+                        <DateInput
                           value={purchaseDate}
                           onChange={(e) => handlePurchaseDateChange(e.target.value)}
                           required
@@ -1745,8 +1743,7 @@ export default function TransactionsPage() {
                             <label className="block text-xs font-bold text-slate-600 mb-1.5">
                               Tanggal Jatuh Tempo <span className="text-red-500">*</span>
                             </label>
-                            <input
-                              type="date"
+                            <DateInput
                               value={dueDate}
                               onChange={(e) => setDueDate(e.target.value)}
                               required={paymentMethod === 'tempo'}
@@ -2351,7 +2348,7 @@ export default function TransactionsPage() {
                   </table>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-2">
-                  Dicatat oleh: {detailPurchase.purchased_by?.name || '-'} • {new Date(detailPurchase.createdAt).toLocaleString('id-ID')}
+                  Dicatat oleh: {detailPurchase.purchased_by?.name || '-'} • {formatDateTime(detailPurchase.createdAt)}
                 </p>
               </div>
             </div>
@@ -2422,8 +2419,7 @@ export default function TransactionsPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-600 mb-1">Tanggal Bayar</label>
-                    <input
-                      type="date"
+                    <DateInput
                       value={payDate}
                       onChange={(e) => setPayDate(e.target.value)}
                       className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg"
@@ -2635,8 +2631,7 @@ export default function TransactionsPage() {
 
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Tanggal Pembelian</label>
-                    <input
-                      type="date"
+                    <DateInput
                       value={editForm.purchased_at}
                       onChange={(e) => setEditForm({ ...editForm, purchased_at: e.target.value })}
                       required
@@ -2689,8 +2684,7 @@ export default function TransactionsPage() {
                         <label className="block font-bold text-slate-700 mb-1">
                           Tanggal Jatuh Tempo <span className="text-red-500">*</span>
                         </label>
-                        <input
-                          type="date"
+                        <DateInput
                           value={editForm.due_date}
                           onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
                           required={editForm.payment_method === 'tempo'}

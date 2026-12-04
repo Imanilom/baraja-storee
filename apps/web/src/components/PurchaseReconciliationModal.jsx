@@ -3,6 +3,7 @@
 import { Fragment, useState } from 'react';
 import { AlertCircle, FileSearch, LoaderCircle, Upload, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { formatDate } from '../lib/date-format';
 import {
   cellToText,
   detectMutationColumns,
@@ -13,12 +14,7 @@ import {
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_DATA_ROWS = 2000;
 const formatRupiah = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
-const formatCandidateDate = (value) => {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime())
-    ? date.toLocaleDateString('id-ID')
-    : '-';
-};
+const formatCandidateDate = (value) => formatDate(value);
 
 const statusLabels = {
   matched: 'Cocok otomatis',

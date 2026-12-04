@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api, getStoredUser } from '../../lib/api';
 import { getDateRange } from '../../lib/date-range';
+import { formatDate } from '../../lib/date-format';
 import { AlertTriangle, BookOpenCheck, CalendarDays, RefreshCw, Save } from 'lucide-react';
 
 const reportRoles = ['admin', 'accounting', 'management'];
@@ -313,9 +315,8 @@ export default function FinancialStatementsPage() {
                 <label htmlFor="opening-date" className="mb-1 block text-xs font-semibold text-slate-600">
                   Tanggal saldo awal berlaku
                 </label>
-                <input
+                <DateInput
                   id="opening-date"
-                  type="date"
                   required
                   value={openingDate}
                   onChange={(event) => setOpeningDate(event.target.value)}
@@ -386,8 +387,7 @@ export default function FinancialStatementsPage() {
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Awal periode
                     </span>
-                    <input
-                      type="date"
+                    <DateInput
                       value={startDate}
                       min={dateOnly(openingBalance.entry_date)}
                       onChange={(event) => {
@@ -401,8 +401,7 @@ export default function FinancialStatementsPage() {
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       Tanggal posisi keuangan
                     </span>
-                    <input
-                      type="date"
+                    <DateInput
                       value={endDate}
                       min={dateOnly(openingBalance.entry_date)}
                       onChange={(event) => {
@@ -419,23 +418,18 @@ export default function FinancialStatementsPage() {
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                       {periodMode === 'monthly' ? 'Pilih bulan' : 'Pilih tanggal dalam minggu'}
                     </span>
-                    <input
-                      type={periodMode === 'monthly' ? 'month' : 'date'}
-                      value={periodMode === 'monthly' ? selectedPeriodDate.slice(0, 7) : selectedPeriodDate}
-                      min={periodMode === 'monthly'
-                        ? dateOnly(openingBalance.entry_date).slice(0, 7)
-                        : dateOnly(openingBalance.entry_date)}
+                    <DateInput
+                      value={selectedPeriodDate}
+                      min={dateOnly(openingBalance.entry_date)}
                       onChange={(event) => {
                         if (!event.target.value) return;
-                        changePeriodDate(
-                          periodMode === 'monthly' ? `${event.target.value}-01` : event.target.value
-                        );
+                        changePeriodDate(event.target.value);
                       }}
                       className="rounded-lg border border-slate-200 px-3 py-2 text-xs"
                     />
                   </label>
                   <p className="pb-2 text-[11px] text-slate-500">
-                    Rentang: {startDate} – {endDate}
+                    Rentang: {formatDate(startDate)} – {formatDate(endDate)}
                   </p>
                 </>
               )}
@@ -525,7 +519,7 @@ export default function FinancialStatementsPage() {
                   <article className="rounded-xl border border-slate-200 bg-white p-4">
                     <h2 className="text-sm font-bold text-slate-800">Laporan Arus Kas — Metode Langsung</h2>
                     <p className="mt-1 text-[10px] text-slate-500">
-                      Periode {dateOnly(report.period.start_date)} – {dateOnly(report.period.end_date)}
+                      Periode {formatDate(report.period.start_date)} – {formatDate(report.period.end_date)}
                     </p>
                     <div className="mt-4 space-y-3">
                       <div className="flex justify-between text-xs">
@@ -590,8 +584,7 @@ export default function FinancialStatementsPage() {
                   {canManage && (
                     <form onSubmit={createJournal} className="space-y-3">
                       <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
-                        <input
-                          type="date"
+                        <DateInput
                           required
                           min={dateOnly(openingBalance.entry_date)}
                           value={journalDate}

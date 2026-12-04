@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, getStoredUser } from '../../lib/api';
 import Navbar from '../../components/Navbar';
+import { formatDate, formatDateTime } from '../../lib/date-format';
 
 const errorText = (error) => error?.message || 'Permintaan prep stock gagal.';
 const idOf = (value) => value?._id || value || '';
@@ -407,7 +408,7 @@ export default function PrepStockPage() {
                       : <div className="mx-auto h-36 w-36 animate-pulse bg-slate-100" />}
                     <div className="break-all text-xs font-bold">{unit.unitId}</div>
                     <div className="mt-1 text-[10px] text-slate-500">
-                      Exp {unit.expiryAt ? new Date(unit.expiryAt).toLocaleString('id-ID') : '—'}
+                      Exp {unit.expiryAt ? formatDateTime(unit.expiryAt) : '—'}
                     </div>
                   </article>
                 ))}
@@ -418,7 +419,7 @@ export default function PrepStockPage() {
                     {unit.qrDataUrl && <img src={unit.qrDataUrl} alt={`QR ${unit.unitId}`} />}
                     <div className="prep-print-unit">{unit.unitId}</div>
                     <div className="prep-print-expiry">
-                      {unit.expiryAt ? `EXP ${new Date(unit.expiryAt).toLocaleDateString('id-ID')}` : ''}
+                      {unit.expiryAt ? `EXP ${formatDate(unit.expiryAt)}` : ''}
                     </div>
                   </article>
                 ))}

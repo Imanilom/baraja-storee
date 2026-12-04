@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Navbar from '../../components/Navbar';
+import DateInput from '../../components/DateInput';
 import { api } from '../../lib/api';
 import { getDateRange, formatDateInput } from '../../lib/date-range';
+import { formatDate as formatDateOnly, formatDateTime } from '../../lib/date-format';
 import {
   cashFlowReportCategories,
   createCashFlowReportExportRows,
@@ -29,10 +31,7 @@ import {
 
 const formatAmount = (value) => `Rp ${(Number(value) || 0).toLocaleString('id-ID')}`;
 const formatDate = (value) => {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '-'
-    : date.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(value);
 };
 
 async function fetchAllPages(fetchPage, params) {
@@ -201,7 +200,7 @@ export default function CashFlowReportPage() {
       ]);
       await downloadCashFlowPdf({
         title: 'Laporan Arus Kas',
-        subtitle: `Periode ${dateRange.startDate} sampai ${dateRange.endDate}`,
+        subtitle: `Periode ${formatDateOnly(dateRange.startDate)} sampai ${formatDateOnly(dateRange.endDate)}`,
         summary: [
           ['Saldo kas tunai (Rp)', metrics.cashBalance],
           ['Saldo rekening bank (Rp)', metrics.bankBalance],
@@ -270,7 +269,7 @@ export default function CashFlowReportPage() {
               Ringkasan saldo, belanja, serta hutang dan pembayaran berdasarkan periode.
             </p>
             <p className="mt-2 text-xs font-semibold text-indigo-700">
-              Periode laporan: {dateRange.startDate} – {dateRange.endDate}
+              Periode laporan: {formatDateOnly(dateRange.startDate)} – {formatDateOnly(dateRange.endDate)}
             </p>
           </div>
 
@@ -287,9 +286,8 @@ export default function CashFlowReportPage() {
               <option value="daily">Harian</option>
             </select>
             <label htmlFor="cash-report-date" className="sr-only">Pilih tanggal laporan</label>
-            <input
+            <DateInput
               id="cash-report-date"
-              type="date"
               value={selectedDate}
               onChange={(event) => {
                 if (event.target.value) setSelectedDate(event.target.value);
