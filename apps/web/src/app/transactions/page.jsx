@@ -1700,6 +1700,7 @@ export default function TransactionsPage() {
                         <DateInput
                           value={purchaseDate}
                           onChange={(e) => setPurchaseDate(e.target.value)}
+                          openPickerOnClick
                           required
                           className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                         />

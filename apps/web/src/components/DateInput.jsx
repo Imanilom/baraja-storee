@@ -31,6 +31,7 @@ export default function DateInput({
   className = '',
   min,
   max,
+  openPickerOnClick = false,
   placeholder = 'DD/MM/YY',
   ...inputProps
 }) {
@@ -90,6 +91,7 @@ export default function DateInput({
         value={displayValue}
         onChange={handleChange}
         onBlur={handleBlur}
+        onClick={openPickerOnClick ? openPicker : undefined}
         className={`${className} pr-9`}
       />
       <button
@@ -97,7 +99,7 @@ export default function DateInput({
         aria-label="Pilih tanggal"
         disabled={inputProps.disabled}
         onClick={openPicker}
-        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
+        className="absolute inset-y-0 right-0 z-10 flex w-9 items-center justify-center text-slate-500 disabled:cursor-not-allowed disabled:opacity-50"
       >
         <CalendarDays size={16} aria-hidden="true" />
       </button>
@@ -114,7 +116,7 @@ export default function DateInput({
           setDisplayValue(formatDateValue(event.target.value));
           updateValue(event.target.value);
         }}
-        className="absolute right-0 top-1/2 h-8 w-8 -translate-y-1/2 opacity-0"
+        className="pointer-events-none absolute right-0 top-1/2 h-8 w-8 -translate-y-1/2 opacity-0"
       />
     </div>
   );
