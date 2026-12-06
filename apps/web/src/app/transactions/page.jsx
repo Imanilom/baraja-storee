@@ -229,13 +229,6 @@ export default function TransactionsPage() {
   const [purchaseError, setPurchaseError] = useState('');
   const [exportingTransactions, setExportingTransactions] = useState(false);
 
-  // Default tempo: 7 hari dari tanggal pembelian
-  const getDefaultDueDate = (baseDateStr) => {
-    const d = baseDateStr ? new Date(baseDateStr) : new Date();
-    d.setDate(d.getDate() + 7);
-    return d.toISOString().split('T')[0];
-  };
-
   const fetchDailySummary = useCallback(async () => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -260,16 +253,6 @@ export default function TransactionsPage() {
       setPaymentSource('bank');
     } else if (method === 'cash' && paymentSource === 'bank') {
       setPaymentSource('cash');
-    }
-    if (method === 'tempo') {
-      setDueDate(getDefaultDueDate(purchaseDate));
-    }
-  };
-
-  const handlePurchaseDateChange = (val) => {
-    setPurchaseDate(val);
-    if (paymentMethod === 'tempo') {
-      setDueDate(getDefaultDueDate(val));
     }
   };
 
@@ -950,7 +933,7 @@ export default function TransactionsPage() {
       payment_source: purchase.payment_source === 'petty_cash'
         ? 'cash'
         : purchase.payment_source || (purchase.payment_method === 'transfer' ? 'bank' : 'cash'),
-      due_date: purchase.due_date ? purchase.due_date.split('T')[0] : getDefaultDueDate(purchase.purchased_at),
+      due_date: purchase.due_date ? purchase.due_date.split('T')[0] : '',
       amount_paid: isTempo ? String(purchase.amount_paid ?? 0) : '0',
       invoice_ref: purchase.invoice_ref || '',
       purchased_at: purchase.purchased_at ? purchase.purchased_at.split('T')[0] : new Date().toISOString().split('T')[0],
@@ -971,9 +954,6 @@ export default function TransactionsPage() {
     setEditForm((prev) => {
       const next = { ...prev, payment_method: method };
       if (method === 'tempo') {
-        if (!next.due_date) {
-          next.due_date = getDefaultDueDate(next.purchased_at);
-        }
         if (prev.payment_method !== 'tempo') {
           next.amount_paid = '0';
         }
@@ -1719,14 +1699,14 @@ export default function TransactionsPage() {
                         </label>
                         <DateInput
                           value={purchaseDate}
-                          onChange={(e) => handlePurchaseDateChange(e.target.value)}
+                          onChange={(e) => setPurchaseDate(e.target.value)}
                           required
                           className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
                         />
                       </div>
                     </div>
 
-                    {/* Tempo/Hutang fields (Default 7 Hari) */}
+                    {/* Tempo/Hutang fields */}
                     {paymentMethod === 'tempo' && (
                       <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-3">
                         <div className="flex items-center justify-between">
@@ -1735,7 +1715,7 @@ export default function TransactionsPage() {
                             Pengaturan Hutang / Tempo
                           </p>
                           <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
-                            Default Tempo: 7 Hari
+                            Isi sesuai kesepakatan
                           </span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1751,7 +1731,7 @@ export default function TransactionsPage() {
                               className="w-full text-xs p-2.5 bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-bold text-amber-900"
                             />
                             <p className="text-[10px] text-amber-700 mt-0.5">
-                              * Otomatis 7 hari dari tanggal belanja (dapat diubah sesuai kesepakatan)
+                              * Tentukan tanggal jatuh tempo sesuai kesepakatan dengan supplier.
                             </p>
                           </div>
                           <div>
@@ -2675,7 +2655,7 @@ export default function TransactionsPage() {
                         Pengaturan Hutang / Tempo
                       </p>
                       <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
-                        Default: 7 Hari
+                        Isi sesuai kesepakatan
                       </span>
                     </div>
 
