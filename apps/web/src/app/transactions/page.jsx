@@ -1727,6 +1727,7 @@ export default function TransactionsPage() {
                             <DateInput
                               value={dueDate}
                               onChange={(e) => setDueDate(e.target.value)}
+                              openPickerOnClick
                               required={paymentMethod === 'tempo'}
                               min={purchaseDate}
                               className="w-full text-xs p-2.5 bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-bold text-amber-900"
@@ -2668,6 +2669,7 @@ export default function TransactionsPage() {
                         <DateInput
                           value={editForm.due_date}
                           onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
+                          openPickerOnClick
                           required={editForm.payment_method === 'tempo'}
                           min={editForm.purchased_at}
                           className="w-full p-2.5 bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 font-bold text-amber-950"
