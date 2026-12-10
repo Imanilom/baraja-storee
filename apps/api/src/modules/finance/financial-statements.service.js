@@ -6,6 +6,7 @@ const DebtPayment = require('../purchases/debt-payment.model');
 const Overhead = require('../overheads/overhead.model');
 const OverheadPayment = require('../overheads/overhead-payment.model');
 const profitLossService = require('./profit-loss.service');
+const invoiceService = require('../invoices/invoice.service');
 
 const accounts = [
   { code: '1010', name: 'Kas tunai', group: 'Aset lancar', type: 'asset', normal_side: 'debit', opening: true },
@@ -39,6 +40,25 @@ const localSourceTypes = [
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 const idString = (value) => value?._id?.toString() || value?.toString() || '';
 const normalizeAccount = (account) => account === 'petty_cash' ? 'cash' : account;
+const dateToLocalIso = (date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0')
+].join('-');
+
+async function getInvoiceTotal(startDate, endDate) {
+  const invoices = await invoiceService.getInvoicesForDateRange(
+    dateToLocalIso(startDate),
+    dateToLocalIso(endDate)
+  );
+  return {
+    amount: roundMoney(invoices.reduce(
+      (total, invoice) => total + (Number(invoice.grand_total) || 0),
+      0
+    )),
+    count: invoices.length
+  };
+}
 
 function parseDate(value, field) {
   const date = value ? new Date(value) : null;
@@ -544,6 +564,10 @@ class FinancialStatementsService {
       error.statusCode = 422;
       throw error;
     }
+    const [periodInvoiceTotal, cumulativeInvoiceTotal] = await Promise.all([
+      getInvoiceTotal(startDate, endDate),
+      getInvoiceTotal(openingDate, endDate)
+    ]);
 
     const warnings = [];
     const localEntries = await syncLocalJournal(openingDate, endDate);
@@ -618,11 +642,7 @@ class FinancialStatementsService {
     addAccountBalance('1090', cumulativePayments.clearing);
     if (paymentDifference < 0) addAccountBalance('1030', Math.abs(paymentDifference));
     if (paymentDifference > 0) addAccountBalance('2030', paymentDifference);
-    const cumulativeCogs = cumulativeProfitLoss?.summary?.total_cogs ??
-      cumulativeProfitLoss?.summary?.known_cogs;
-    if (Number.isFinite(Number(cumulativeCogs))) {
-      addAccountBalance('1040', -Number(cumulativeCogs));
-    }
+    addAccountBalance('1040', -cumulativeInvoiceTotal.amount);
     const assets = accountBalances
       .filter((account) => account.type === 'asset')
       .map((account) => ({
@@ -635,26 +655,28 @@ class FinancialStatementsService {
     const expenses = accountBalances.filter((account) => account.type === 'expense');
     const periodRevenue = revenue.reduce((sum, account) => sum + balanceFor(account, periodBalances), 0);
     const periodExpense = expenses.reduce((sum, account) => sum + balanceFor(account, periodBalances), 0);
-    const currentPeriodNetIncome = periodProfitLoss?.summary?.net_profit === null ||
-      periodProfitLoss?.summary?.net_profit === undefined
-      ? null
-      : roundMoney(
-        Number(periodProfitLoss.summary.net_profit) +
+    const currentPeriodNetIncome = periodProfitLoss
+      ? roundMoney(
+        Number(periodProfitLoss.summary.total_revenue || 0) -
+        periodInvoiceTotal.amount -
+        Number(periodProfitLoss.summary.operating_expenses || 0) +
         balanceFor(accountByCode.get('4020'), otherSourcePeriodBalances) -
         balanceFor(accountByCode.get('6020'), otherSourcePeriodBalances) +
         manualPeriodIncome.revenue -
         manualPeriodIncome.expenses
-      );
-    const cumulativeNetIncome = cumulativeProfitLoss?.summary?.net_profit === null ||
-      cumulativeProfitLoss?.summary?.net_profit === undefined
-      ? null
-      : roundMoney(
-        Number(cumulativeProfitLoss.summary.net_profit) +
+      )
+      : null;
+    const cumulativeNetIncome = cumulativeProfitLoss
+      ? roundMoney(
+        Number(cumulativeProfitLoss.summary.total_revenue || 0) -
+        cumulativeInvoiceTotal.amount -
+        Number(cumulativeProfitLoss.summary.operating_expenses || 0) +
         balanceFor(accountByCode.get('4020'), otherSourceBalances) -
         balanceFor(accountByCode.get('6020'), otherSourceBalances) +
         manualCumulativeIncome.revenue -
         manualCumulativeIncome.expenses
-      );
+      )
+      : null;
     const totalAssets = roundMoney(assets.reduce((sum, account) => sum + account.balance, 0));
     const totalLiabilities = roundMoney(
       liabilities.reduce((sum, account) => sum + account.balance, 0)
@@ -666,10 +688,7 @@ class FinancialStatementsService {
     const balanceDifference = roundMoney(totalAssets - totalLiabilities - totalEquity);
 
     if (!periodProfitLoss || !cumulativeProfitLoss) {
-      warnings.push('Neraca dan arus kas belum lengkap karena data penjualan/HPP tidak tersedia.');
-    } else if (!periodProfitLoss.summary.cogs_complete ||
-        !cumulativeProfitLoss.summary.cogs_complete) {
-      warnings.push('HPP belum lengkap; nilai persediaan dan laba belum dapat dianggap final.');
+      warnings.push('Neraca dan arus kas belum lengkap karena data penjualan Amphitheater tidak tersedia.');
     }
     if (accountBalances.find((account) => account.code === '2030')?.balance > 0) {
       warnings.push('Ada penerimaan uang yang belum diklasifikasikan sebagai pendapatan atau modal.');
@@ -755,16 +774,13 @@ class FinancialStatementsService {
             manualPeriodIncome.revenue
           )
           : roundMoney(periodRevenue),
-        cost_of_goods_sold: periodProfitLoss?.summary?.total_cogs === null ||
-          periodProfitLoss?.summary?.total_cogs === undefined
-          ? null
-          : roundMoney(Number(periodProfitLoss.summary.total_cogs) + manualPeriodIncome.cost_of_goods_sold),
-        known_cost_of_goods_sold: periodProfitLoss
-          ? roundMoney(
-            Number(periodProfitLoss.summary.known_cogs || 0) +
-            manualPeriodIncome.cost_of_goods_sold
-          )
-          : null,
+        cost_of_goods_sold: roundMoney(
+          periodInvoiceTotal.amount + manualPeriodIncome.cost_of_goods_sold
+        ),
+        known_cost_of_goods_sold: roundMoney(
+          periodInvoiceTotal.amount + manualPeriodIncome.cost_of_goods_sold
+        ),
+        invoice_count: periodInvoiceTotal.count,
         operating_expenses: periodProfitLoss
           ? roundMoney(
             Number(periodProfitLoss.summary.operating_expenses || 0) +
@@ -781,7 +797,7 @@ class FinancialStatementsService {
           manualPeriodIncome.expenses
         ),
         net_profit: currentPeriodNetIncome,
-        hpp_complete: Boolean(periodProfitLoss?.summary?.cogs_complete)
+        hpp_complete: true
       },
       cash_flow_statement: {
         method: 'direct',
@@ -792,7 +808,7 @@ class FinancialStatementsService {
       },
       notes: [
         'Laporan menggunakan basis akrual untuk pembelian, utang, overhead, dan penjualan yang terhubung.',
-        'HPP dihitung dari resep Amphitheater, seluruh penjualan POS selesai, dan rata-rata tertimbang pembelian terverifikasi sampai tanggal akhir laporan. Saldo awal per bahan belum masuk rata-rata karena lapisan stok awal per produk belum tersedia.',
+        'HPP dihitung dari total grand total invoice yang tidak dibatalkan berdasarkan tanggal invoice dalam periode laporan; invoice mingguan dijumlahkan untuk periode bulanan.',
         'Saldo persediaan dihitung dari saldo awal, pembelian terverifikasi, dan HPP; koreksi stok fisik perlu dicatat sebagai jurnal penyesuaian.',
         'Aset tetap, penyusutan, piutang, pinjaman, prive, dan transaksi di luar sumber terintegrasi harus dimasukkan pada saldo awal atau jurnal penyesuaian.',
         'Laporan ini disusun dalam format SAK EMKM dan tetap memerlukan pemeriksaan serta persetujuan akuntan.'

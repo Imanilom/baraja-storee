@@ -553,9 +553,12 @@ export default function FinancialStatementsPage() {
                     <h2 className="text-sm font-bold text-slate-800">Ringkasan Laba Rugi</h2>
                     <div className="mt-3 space-y-2 text-xs">
                       <div className="flex justify-between"><span>Pendapatan</span><span>{money(report.income_statement.revenue)}</span></div>
-                      <div className="flex justify-between"><span>HPP</span><span>{report.income_statement.cost_of_goods_sold === null
-                        ? `Data parsial (${money(report.income_statement.known_cost_of_goods_sold)})`
-                        : money(report.income_statement.cost_of_goods_sold)}</span></div>
+                      <div className="flex justify-between">
+                        <span>HPP <span className="text-[10px] text-slate-400">({report.income_statement.invoice_count || 0} invoice)</span></span>
+                        <span>{report.income_statement.cost_of_goods_sold === null
+                          ? `Data parsial (${money(report.income_statement.known_cost_of_goods_sold)})`
+                          : money(report.income_statement.cost_of_goods_sold)}</span>
+                      </div>
                       <div className="flex justify-between"><span>Beban operasional</span><span>{money(report.income_statement.operating_expenses)}</span></div>
                       <div className="flex justify-between border-t border-slate-200 pt-2 font-bold">
                         <span>Laba (rugi) bersih</span>

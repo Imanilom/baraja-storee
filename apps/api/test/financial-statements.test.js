@@ -5,6 +5,7 @@ require('../src/database/registerModels');
 const financialStatements = require('../src/modules/finance/financial-statements.service');
 const profitLossService = require('../src/modules/finance/profit-loss.service');
 const FinancialJournal = require('../src/modules/finance/financial-journal.model');
+const Invoice = require('../src/modules/invoices/invoice.model');
 
 const run = async () => {
   const mongod = await MongoMemoryServer.create({
@@ -18,11 +19,11 @@ const run = async () => {
     profitLossService.calculateProfitLoss = async () => ({
       summary: {
         total_revenue: includeClearingPayment ? 100 : 0,
-        total_cogs: 0,
+        total_cogs: null,
         known_cogs: 0,
-        cogs_complete: true,
+        cogs_complete: false,
         operating_expenses: 0,
-        net_profit: includeClearingPayment ? 100 : 0
+        net_profit: null
       },
       payment_breakdown: includeClearingPayment
         ? [{ method: 'unknown-method', total_income: 100 }]
@@ -44,7 +45,8 @@ const run = async () => {
       effective_date: '2025-01-01',
       balances: [
         { account_code: '1020', amount: 1000 },
-        { account_code: '3010', amount: 1000 }
+        { account_code: '1040', amount: 540000 },
+        { account_code: '3010', amount: 541000 }
       ]
     });
 
@@ -87,6 +89,48 @@ const run = async () => {
         }
       ]
     });
+    await Invoice.create([
+      {
+        invoice_number: 'INV-WEEK-1',
+        marketlist_id: new mongoose.Types.ObjectId(),
+        marketlist_version: 1,
+        invoice_date: new Date('2025-01-05T12:00:00.000Z'),
+        items: [],
+        subtotal: 230000,
+        grand_total: 230000,
+        status: 'generated'
+      },
+      {
+        invoice_number: 'INV-WEEK-2',
+        marketlist_id: new mongoose.Types.ObjectId(),
+        marketlist_version: 1,
+        invoice_date: new Date('2025-01-12T12:00:00.000Z'),
+        items: [],
+        subtotal: 310000,
+        grand_total: 310000,
+        status: 'verified'
+      },
+      {
+        invoice_number: 'INV-CANCELLED',
+        marketlist_id: new mongoose.Types.ObjectId(),
+        marketlist_version: 1,
+        invoice_date: new Date('2025-01-19T12:00:00.000Z'),
+        items: [],
+        subtotal: 900000,
+        grand_total: 900000,
+        status: 'cancelled'
+      },
+      {
+        invoice_number: 'INV-OUTSIDE-PERIOD',
+        marketlist_id: new mongoose.Types.ObjectId(),
+        marketlist_version: 1,
+        invoice_date: new Date('2024-12-31T12:00:00.000Z'),
+        items: [],
+        subtotal: 800000,
+        grand_total: 800000,
+        status: 'generated'
+      }
+    ]);
 
     await assert.rejects(
       financialStatements.service.createManualJournal({
@@ -116,10 +160,13 @@ const run = async () => {
       startDate: '2025-01-01',
       endDate: '2025-01-31'
     });
+    assert.strictEqual(report.income_statement.cost_of_goods_sold, 540000);
+    assert.strictEqual(report.income_statement.invoice_count, 2);
+    assert.strictEqual(report.income_statement.hpp_complete, true);
     assert.strictEqual(report.balance_sheet.balanced, true);
     assert.strictEqual(report.balance_sheet.total_assets, 980);
     assert.strictEqual(report.balance_sheet.total_equity, 980);
-    assert.strictEqual(report.income_statement.net_profit, -20);
+    assert.strictEqual(report.income_statement.net_profit, -540020);
     assert.strictEqual(report.cash_flow_statement.opening_cash_and_bank, 1000);
     assert.strictEqual(report.cash_flow_statement.ending_cash_and_bank, 900);
     assert.strictEqual(report.cash_flow_statement.net_change, -100);
@@ -129,6 +176,13 @@ const run = async () => {
       false
     );
     assert.strictEqual(await FinancialJournal.countDocuments({ source_type: 'manual_journal' }), 3);
+
+    const weeklyReport = await financialStatements.service.getStatements({
+      startDate: '2025-01-01',
+      endDate: '2025-01-07'
+    });
+    assert.strictEqual(weeklyReport.income_statement.cost_of_goods_sold, 230000);
+    assert.strictEqual(weeklyReport.income_statement.invoice_count, 1);
 
     includeClearingPayment = true;
     const reportWithClearing = await financialStatements.service.getStatements({
