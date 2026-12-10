@@ -30,9 +30,25 @@ export default function LabaRugiPage() {
   const [operatingExpense, setOperatingExpense] = useState('');
   const [period, setPeriod] = useState('monthly');
   const [selectedDate, setSelectedDate] = useState(() => formatDateInput(new Date()));
+  const [customStartDate, setCustomStartDate] = useState(() => {
+    const date = new Date();
+    date.setDate(1);
+    return formatDateInput(date);
+  });
+  const [customEndDate, setCustomEndDate] = useState(() => formatDateInput(new Date()));
   const [error, setError] = useState(null);
 
   const fetchProfitLoss = async () => {
+    if (period === 'custom' &&
+        (!customStartDate || !customEndDate || customStartDate > customEndDate)) {
+      setLoading(false);
+      setSyncing(false);
+      setError(customStartDate && customEndDate
+        ? 'Tanggal awal tidak boleh melewati tanggal akhir.'
+        : null);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
@@ -44,6 +60,9 @@ export default function LabaRugiPage() {
         const range = getDateRange(selectedDate, period);
         query.set('startDate', range.startDate);
         query.set('endDate', range.endDate);
+      } else if (period === 'custom') {
+        query.set('startDate', customStartDate);
+        query.set('endDate', customEndDate);
       }
       const res = await api.getProfitLoss(`?${query.toString()}`);
       if (res?.data) {
@@ -59,7 +78,7 @@ export default function LabaRugiPage() {
 
   useEffect(() => {
     fetchProfitLoss();
-  }, [period, selectedDate]);
+  }, [period, selectedDate, customStartDate, customEndDate]);
 
   const handleSyncOAuth2 = () => {
     setSyncing(true);
@@ -115,6 +134,7 @@ export default function LabaRugiPage() {
               <option value="weekly">Mingguan</option>
               <option value="monthly">Bulanan</option>
               <option value="yearly">Tahunan</option>
+              <option value="custom">Rentang Tanggal</option>
             </select>
 
             {(period === 'daily' || period === 'weekly' || period === 'monthly') && (
@@ -142,6 +162,30 @@ export default function LabaRugiPage() {
                   })()}
                 </span>
               </>
+            )}
+            {period === 'custom' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1 text-[11px] text-slate-500">
+                  Dari
+                  <DateInput
+                    aria-label="Tanggal awal laporan"
+                    value={customStartDate}
+                    max={customEndDate || undefined}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+                <label className="flex items-center gap-1 text-[11px] text-slate-500">
+                  Sampai
+                  <DateInput
+                    aria-label="Tanggal akhir laporan"
+                    value={customEndDate}
+                    min={customStartDate || undefined}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+              </div>
             )}
 
             <button
