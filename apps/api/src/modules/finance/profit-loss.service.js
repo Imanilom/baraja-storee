@@ -1,7 +1,12 @@
 const Overhead = require('../overheads/overhead.model');
 const oauth2ClientService = require('./oauth2-client.service');
-const coffeeInventoryService = require('../integrations/coffee-inventory.service');
-const { calculateProductHpp } = require('./product-hpp.service');
+const invoiceService = require('../invoices/invoice.service');
+
+const dateToLocalIso = (date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0')
+].join('-');
 
 const getPeriodRange = (period, startDate, endDate) => {
   const start = startDate ? new Date(startDate) : new Date();
@@ -48,28 +53,22 @@ class ProfitLossService {
     const dateFilter = { $gte: range.start, $lte: range.end };
 
     // 1. Fetch sales & revenue from external API via OAuth 2
-    const [salesReport, productSalesReport, recipesData] = await Promise.all([
+    const [salesReport, invoices] = await Promise.all([
       oauth2ClientService.fetchExternalSalesData(
         period,
         range.start.toISOString(),
         range.end.toISOString()
       ),
-      oauth2ClientService.fetchProductSales(
-        range.start.toISOString(),
-        range.end.toISOString()
-      ),
-      coffeeInventoryService.getCoffeeRecipes()
+      invoiceService.getInvoicesForDateRange(
+        dateToLocalIso(range.start),
+        dateToLocalIso(range.end)
+      )
     ]);
     const totalRevenue = salesReport.total_sales;
-    if (!Array.isArray(recipesData?.recipes) || !Array.isArray(recipesData?.products)) {
-      throw new Error('Baraja Amphitheater tidak mengembalikan data resep dan bahan yang valid.');
-    }
-    const productHpp = await calculateProductHpp({
-      sales: productSalesReport.products,
-      recipesData,
-      start: range.start,
-      end: range.end
-    });
+    const totalCogs = Math.round(invoices.reduce(
+      (total, invoice) => total + (Number(invoice.grand_total) || 0),
+      0
+    ) * 100) / 100;
 
     // 3. Fetch Real Overhead Expenses from database
     const overheadFilter = { expense_date: dateFilter };
@@ -93,14 +92,13 @@ class ProfitLossService {
     }
 
     // 4. Profit Calculations
-    const totalCogs = productHpp.complete ? productHpp.total_cogs : null;
-    const grossProfit = totalCogs === null ? null : totalRevenue - totalCogs;
-    const grossMarginPercent = totalRevenue > 0 && grossProfit !== null
+    const grossProfit = totalRevenue - totalCogs;
+    const grossMarginPercent = totalRevenue > 0
       ? Number(((grossProfit / totalRevenue) * 100).toFixed(2))
       : null;
 
-    const netProfit = grossProfit === null ? null : grossProfit - opExpenses;
-    const netMarginPercent = totalRevenue > 0 && netProfit !== null
+    const netProfit = grossProfit - opExpenses;
+    const netMarginPercent = totalRevenue > 0
       ? Number(((netProfit / totalRevenue) * 100).toFixed(2))
       : null;
 
@@ -114,9 +112,10 @@ class ProfitLossService {
       summary: {
         total_revenue: totalRevenue,
         total_cogs: totalCogs,
-        cogs_complete: productHpp.complete,
-        known_cogs: productHpp.known_cogs,
-        cogs_missing_products: productHpp.missing_products,
+        cogs_complete: true,
+        known_cogs: totalCogs,
+        cogs_invoice_count: invoices.length,
+        cogs_missing_products: [],
         gross_profit: grossProfit,
         gross_margin_percentage: grossMarginPercent,
         operating_expenses: opExpenses,
@@ -129,7 +128,15 @@ class ProfitLossService {
       payment_breakdown: salesReport.payment_breakdown || [],
       total_payment_income: salesReport.total_payment_income || 0,
       daily_trends: salesReport.daily_trends || [],
-      product_cogs_breakdown: productHpp.product_breakdown,
+      invoice_cogs_breakdown: invoices.map((invoice) => ({
+        invoice_number: invoice.invoice_number,
+        invoice_date: invoice.invoice_date,
+        marketlist_number: invoice.marketlist_id?.marketlist_number || '',
+        supplier_name: invoice.supplier_id?.name || '',
+        grand_total: Number(invoice.grand_total) || 0,
+        status: invoice.status
+      })),
+      product_cogs_breakdown: [],
       overhead_breakdown: Object.entries(overheadByCategory).map(([category, amount]) => ({
         category,
         amount

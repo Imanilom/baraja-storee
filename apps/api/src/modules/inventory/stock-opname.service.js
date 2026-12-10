@@ -25,7 +25,10 @@ function getKnownUnitFactor(sourceUnit, targetUnit) {
     milligram: 'mg', milligrams: 'mg',
     litre: 'l', liter: 'l', liters: 'l', litres: 'l', ltr: 'l',
     millilitre: 'ml', milliliter: 'ml', milliliters: 'ml', millilitres: 'ml',
-    piece: 'pcs', pieces: 'pcs', pc: 'pcs', buah: 'pcs'
+    ons: 'ons',
+    piece: 'pcs', pieces: 'pcs', pc: 'pcs', buah: 'pcs',
+    btl: 'pcs', botol: 'pcs', bottle: 'pcs', bottles: 'pcs',
+    bks: 'bungkus'
   };
   const canonicalize = (value) => {
     const key = normalizeUnit(value);
@@ -36,7 +39,7 @@ function getKnownUnitFactor(sourceUnit, targetUnit) {
   if (!source || !target) return null;
   if (source === target) return 1;
   const scales = {
-    kg: ['mass', 1000], g: ['mass', 1], mg: ['mass', 0.001],
+    kg: ['mass', 1000], ons: ['mass', 100], g: ['mass', 1], mg: ['mass', 0.001],
     l: ['volume', 1000], ml: ['volume', 1], pcs: ['count', 1]
   };
   const sourceScale = scales[source];
@@ -400,5 +403,6 @@ async function generateStockOpnameExcel({ sheets, reportDate }) {
 
 module.exports = {
   importStockOpname,
-  generateStockOpnameExcel
+  generateStockOpnameExcel,
+  getKnownUnitFactor
 };

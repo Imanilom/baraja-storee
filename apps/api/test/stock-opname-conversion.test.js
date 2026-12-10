@@ -7,6 +7,14 @@ const coffeeInventoryService = require('../src/modules/integrations/coffee-inven
 const stockOpnameService = require('../src/modules/inventory/stock-opname.service');
 
 async function run() {
+  assert.equal(stockOpnameService.getKnownUnitFactor('Kilogram', 'ons'), 10);
+  assert.equal(stockOpnameService.getKnownUnitFactor('Gram', 'ons'), 0.01);
+  assert.equal(stockOpnameService.getKnownUnitFactor('Bungkus', 'Bks'), 1);
+  assert.equal(stockOpnameService.getKnownUnitFactor('BTL', 'Pieces'), 1);
+  assert.equal(stockOpnameService.getKnownUnitFactor('Pack', 'Bks'), null);
+  assert.equal(stockOpnameService.getKnownUnitFactor('Dus', 'Dus/Karton'), null);
+  assert.equal(stockOpnameService.getKnownUnitFactor('Liter', 'pcs'), null);
+
   const mongo = await MongoMemoryServer.create();
   const originalGetInventory = coffeeInventoryService.getCoffeeInventory;
   const originalMapIngredient = coffeeInventoryService.mapStoreProductToCoffeeIngredient;

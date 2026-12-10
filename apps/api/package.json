@@ -17,6 +17,7 @@
     "test:integration-outbox": "node test/integration-outbox.test.js",
     "test:finance-oauth": "node test/finance-oauth.test.js",
     "test:financial-statements": "node test/financial-statements.test.js",
+    "test:profit-loss-invoices": "node test/profit-loss-invoices.test.js",
     "test:atlas": "node -e \"process.env.USE_REAL_DB='true'; require('./test/acceptance.test.js')\""
   },
   "dependencies": {

@@ -204,9 +204,7 @@ export default function LabaRugiPage() {
               {money(summary.total_cogs)}
             </div>
             <p className="text-[10px] text-slate-500 font-medium">
-              {summary.cogs_complete
-                ? 'Resep × rata-rata tertimbang seluruh pembelian terverifikasi'
-                : `Belum lengkap; terhitung sementara ${money(summary.known_cogs)}`}
+              {`Jumlah ${summary.cogs_invoice_count || 0} invoice aktif dalam periode`}
             </p>
           </div>
 
@@ -314,107 +312,40 @@ export default function LabaRugiPage() {
             )}
           </div>
 
-          {/* Recipe COGS Breakdown by sold product */}
+          {/* Invoice COGS Breakdown */}
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="font-bold text-sm text-slate-800">HPP produk terjual</h3>
+                <h3 className="font-bold text-sm text-slate-800">Rincian invoice HPP</h3>
                 <p className="mt-1 text-[10px] text-slate-500">
-                  Resep Amphitheater × rata-rata tertimbang pembelian terverifikasi sampai akhir periode. Saldo awal per bahan belum termasuk.
+                  Total invoice aktif yang tanggalnya masuk ke periode laporan.
                 </p>
               </div>
               <Building className="w-4 h-4 text-teal-600" />
             </div>
 
             <div className="space-y-3">
-              {report?.product_cogs_breakdown?.length ? (
-                report.product_cogs_breakdown.map((item, idx) => (
-                  <details key={`${item.menu_item_id}-${idx}`} className="rounded-lg border border-slate-100 p-3">
-                    <summary className="cursor-pointer list-none space-y-1">
-                      <div className="flex justify-between gap-3 text-xs font-semibold text-slate-700">
-                        <span>{item.product_name} · {item.quantity_sold} terjual</span>
-                        <span>{money(item.total_hpp)}</span>
-                      </div>
-                      <div className="flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
-                        <span>HPP per porsi {money(item.unit_hpp)}</span>
-                        <span>Pendapatan {money(item.sales_amount)}</span>
-                        <span>Laba kotor {money(item.gross_profit)} ({item.gross_margin_percentage ?? '-'}%)</span>
-                      </div>
-                      <p className="text-[10px] font-semibold text-teal-700">Buka rincian bahan dan harga pembelian</p>
-                    </summary>
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="min-w-[700px] w-full text-left text-[10px]">
-                        <thead className="border-b border-slate-200 text-slate-500">
-                          <tr>
-                            <th className="px-2 py-2">Bahan</th>
-                            <th className="px-2 py-2">Resep / porsi</th>
-                            <th className="px-2 py-2">Total pemakaian</th>
-                            <th className="px-2 py-2">Biaya rata-rata tertimbang</th>
-                            <th className="px-2 py-2">Transaksi pembelian</th>
-                            <th className="px-2 py-2">HPP / porsi</th>
-                            <th className="px-2 py-2">Total HPP bahan</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 text-slate-600">
-                          {item.ingredients.map((ingredient, ingredientIndex) => (
-                            <tr key={`${ingredient.sku}-${ingredientIndex}`}>
-                              <td className="px-2 py-2 font-semibold text-slate-700">
-                                {ingredient.ingredient}
-                                <span className="block font-normal text-slate-400">{ingredient.sku}</span>
-                              </td>
-                              <td className="px-2 py-2 whitespace-nowrap">
-                                {ingredient.quantity_per_sale} {ingredient.recipe_unit}
-                              </td>
-                              <td className="px-2 py-2 whitespace-nowrap">
-                                {ingredient.quantity_for_sold} {ingredient.recipe_unit}
-                              </td>
-                              <td className="px-2 py-2 whitespace-nowrap">
-                                {money(ingredient.weighted_average_purchase_unit_price)} / {ingredient.purchase_unit}
-                                {ingredient.purchase_to_stock_conversion_factor !== 1 && (
-                                  <span className="block text-slate-400">
-                                    1 {ingredient.purchase_unit} = {ingredient.purchase_to_stock_conversion_factor} {ingredient.stock_unit}
-                                  </span>
-                                )}
-                                <span className="block text-slate-400">
-                                  {Number(ingredient.verified_purchase_count || 0).toLocaleString('id-ID')} transaksi ·
-                                  {' '}{Number(ingredient.total_purchase_quantity || 0).toLocaleString('id-ID')} {ingredient.purchase_unit}
-                                </span>
-                              </td>
-                              <td className="px-2 py-2">
-                                <span>Semua pembelian terverifikasi</span>
-                                <span className="block text-slate-400">
-                                  Terakhir: {ingredient.latest_supplier_name || 'supplier tidak tercatat'}
-                                  {ingredient.latest_purchase_date
-                                    ? ` · ${formatDate(ingredient.latest_purchase_date)}`
-                                    : ''}
-                                  {ingredient.latest_purchase_number ? ` · ${ingredient.latest_purchase_number}` : ''}
-                                </span>
-                              </td>
-                              <td className="px-2 py-2 whitespace-nowrap">{money(ingredient.cost_per_sale)}</td>
-                              <td className="px-2 py-2 whitespace-nowrap font-semibold">{money(ingredient.total_cost)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+              {report?.invoice_cogs_breakdown?.length ? (
+                report.invoice_cogs_breakdown.map((invoice, idx) => (
+                  <div key={`${invoice.invoice_number}-${idx}`} className="rounded-lg border border-slate-100 p-3">
+                    <div className="flex justify-between gap-3 text-xs font-semibold text-slate-700">
+                      <span>{invoice.invoice_number}</span>
+                      <span>{money(invoice.grand_total)}</span>
                     </div>
-                  </details>
+                    <div className="mt-1 flex flex-wrap justify-between gap-x-3 text-[10px] text-slate-500">
+                      <span>{formatDate(invoice.invoice_date)}</span>
+                      <span>{invoice.marketlist_number || 'Marketlist tidak tersedia'}</span>
+                      <span>{invoice.supplier_name || 'Supplier tidak tersedia'}</span>
+                      <span className="capitalize">{invoice.status}</span>
+                    </div>
+                  </div>
                 ))
               ) : (
                 <p className="text-xs text-slate-400 py-4 text-center">
-                  Belum ada penjualan produk dengan resep dan pembelian bahan yang cocok.
+                  Belum ada invoice aktif dalam periode ini.
                 </p>
               )}
             </div>
-            {report?.summary?.cogs_missing_products?.length > 0 && (
-              <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-[10px] text-amber-900">
-                HPP belum lengkap. Laba kotor dan laba bersih tidak dihitung karena:
-                <ul className="mt-1 list-disc pl-4">
-                  {report.summary.cogs_missing_products.map((item, index) => (
-                    <li key={`${item.product_name}-${index}`}>{item.product_name}: {item.reason}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
 
           {/* Operating Expense Section & Simulator */}
