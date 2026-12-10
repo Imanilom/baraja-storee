@@ -25,6 +25,7 @@ import {
   BookOpen,
   Clock3,
   FileBarChart,
+  FileSpreadsheet,
   Scale,
   BookOpenCheck
 } from 'lucide-react';
@@ -87,6 +88,12 @@ const navigation = [
     href: '/prep-stock',
     icon: QrCode,
     roles: ['admin', 'management']
+  },
+  {
+    name: 'Stock Opname',
+    href: '/inventory/stock-opname',
+    icon: FileSpreadsheet,
+    roles: ['admin', 'management', 'purchasing', 'accounting', 'leader', 'receiver']
   },
   {
     name: 'Selisih Stok & Kerugian',
