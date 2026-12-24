@@ -8,6 +8,7 @@ import {
   parseStockOpnameSheets,
   rankStockOpnameMatches
 } from '../../../lib/stock-opname-import.mjs';
+import { formatDateInput, getDateRange } from '../../../lib/date-range';
 import { ClipboardCheck, FileSpreadsheet, Upload } from 'lucide-react';
 
 const money = (value) => value === null || value === undefined
@@ -23,23 +24,12 @@ const getProductUnit = (product) => {
     : unit?.name || unit?.abbreviation || product?.unit_name || '';
 };
 
-function matchWarehouse(sheetName, warehouses) {
-  const sheet = sheetName.toLocaleLowerCase('id-ID');
-  return warehouses.find((warehouse) => {
-    const name = String(warehouse.name || '').trim().toLocaleLowerCase('id-ID');
-    const code = String(warehouse.code || '').trim().toLocaleLowerCase('id-ID');
-    return (name && sheet.includes(name)) || (code && sheet.includes(code));
-  })?.warehouse_id || (warehouses.length === 1 ? warehouses[0].warehouse_id : '');
-}
-
 export default function StockOpnameImportPage() {
-  const [inventory, setInventory] = useState(null);
   const [catalog, setCatalog] = useState([]);
   const [inventoryLoading, setInventoryLoading] = useState(true);
   const [inventoryError, setInventoryError] = useState('');
   const [sheets, setSheets] = useState([]);
   const [selectedSheetName, setSelectedSheetName] = useState('');
-  const [warehousesBySheet, setWarehousesBySheet] = useState({});
   const [matchesByRow, setMatchesByRow] = useState({});
   const [confirmationsByRow, setConfirmationsByRow] = useState({});
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -49,10 +39,13 @@ export default function StockOpnameImportPage() {
   const [message, setMessage] = useState('');
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [weekDate, setWeekDate] = useState(() => formatDateInput(new Date()));
+  const [receivedReport, setReceivedReport] = useState({ items: [] });
+  const [receivedLoading, setReceivedLoading] = useState(false);
+  const [receivedError, setReceivedError] = useState('');
 
   const selectedSheet = sheets.find((sheet) => sheet.name === selectedSheetName) || null;
   const totalItems = selectedSheet?.items.length || 0;
-  const warehouses = inventory?.warehouses || [];
   const suggestionsByRow = useMemo(() => Object.fromEntries(
     sheets.flatMap((sheet) => sheet.items.map((item, index) => {
       const key = rowKey(sheet.name, index);
@@ -67,22 +60,13 @@ export default function StockOpnameImportPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([api.getCoffeeInventory(), api.getProducts('?include_inactive=true')])
-      .then(([inventoryResponse, productsResponse]) => {
+    api.getProducts('?include_inactive=true')
+      .then((productsResponse) => {
         if (!active) return;
-        const data = inventoryResponse?.data;
         const products = productsResponse?.data;
-        if (!Array.isArray(data?.warehouses) || !Array.isArray(data?.ingredients)) {
-          throw new Error('Data gudang atau bahan Baraja Coffee tidak valid.');
-        }
         if (!Array.isArray(products)) {
           throw new Error('Daftar produk Store tidak valid untuk pencocokan nama.');
         }
-        const ingredientByStoreId = new Map(
-          data.ingredients
-            .filter((ingredient) => ingredient.store_product_id)
-            .map((ingredient) => [String(ingredient.store_product_id), ingredient])
-        );
         const candidates = products.map((product) => ({
           id: `store:${product._id}`,
           name: product.name,
@@ -90,29 +74,6 @@ export default function StockOpnameImportPage() {
           unit: getProductUnit(product),
           source: 'Produk Store'
         }));
-        const knownNames = new Set(candidates.map((candidate) =>
-          String(candidate.name || '').trim().toLocaleLowerCase('id-ID')
-        ));
-        data.ingredients.forEach((ingredient) => {
-          if (ingredient.store_product_id || knownNames.has(
-            String(ingredient.name || '').trim().toLocaleLowerCase('id-ID')
-          )) return;
-          candidates.push({
-            id: `coffee:${ingredient.product_id}`,
-            name: ingredient.name,
-            sku: ingredient.sku || '',
-            unit: ingredient.unit || '',
-            source: 'Bahan Baraja Coffee'
-          });
-        });
-        candidates.forEach((candidate) => {
-          const productId = candidate.id.startsWith('store:')
-            ? candidate.id.slice('store:'.length)
-            : '';
-          const ingredient = ingredientByStoreId.get(productId);
-          if (ingredient) candidate.coffeeUnit = ingredient.unit || '';
-        });
-        setInventory(data);
         setCatalog(candidates.filter((candidate) => candidate.name));
       })
       .catch((requestError) => {
@@ -124,6 +85,29 @@ export default function StockOpnameImportPage() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const range = getDateRange(weekDate, 'weekly');
+    setReceivedLoading(true);
+    setReceivedError('');
+    api.getDailyInventoryReconciliation(
+      `startDate=${encodeURIComponent(`${range.startDate}T00:00:00.000Z`)}&endDate=${encodeURIComponent(`${range.endDate}T23:59:59.999Z`)}`
+    )
+      .then((response) => {
+        if (active) setReceivedReport(response?.data || { items: [] });
+      })
+      .catch((requestError) => {
+        if (active) {
+          setReceivedReport({ items: [] });
+          setReceivedError(requestError.message || 'Gagal memuat penerimaan mingguan.');
+        }
+      })
+      .finally(() => {
+        if (active) setReceivedLoading(false);
+      });
+    return () => { active = false; };
+  }, [weekDate]);
+
   const handleFile = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -134,7 +118,6 @@ export default function StockOpnameImportPage() {
     setResult(null);
     setSheets([]);
     setSelectedSheetName('');
-    setWarehousesBySheet({});
     setMatchesByRow({});
     setConfirmationsByRow({});
     setCatalogSearch('');
@@ -161,10 +144,6 @@ export default function StockOpnameImportPage() {
           return [rowKey(sheet.name, index), match?.id || ''];
         })
       )));
-      setWarehousesBySheet(Object.fromEntries(parsedSheets.map((sheet) => [
-        sheet.name,
-        matchWarehouse(sheet.name, warehouses)
-      ])));
       setFileName(file.name);
       const parsedItemCount = parsedSheets.reduce((sum, sheet) => sum + sheet.items.length, 0);
       setMessage(`${parsedItemCount} baris terbaca dari ${parsedSheets.length} sheet. Pilih satu sheet/tanggal untuk diinput.`);
@@ -180,10 +159,6 @@ export default function StockOpnameImportPage() {
     setMessage('');
     if (!selectedSheet) {
       setError('Pilih satu sheet/tanggal stock opname yang akan diinput.');
-      return;
-    }
-    if (!warehousesBySheet[selectedSheet.name]) {
-      setError('Pilih gudang untuk sheet stock opname yang dipilih.');
       return;
     }
     const unconfirmed = selectedSheet.items
@@ -206,14 +181,18 @@ export default function StockOpnameImportPage() {
           ...item,
           name: selected?.name || item.name,
           ...(selected?.sku ? { sku: selected.sku } : {}),
-          sheet: selectedSheet.name,
-          warehouseId: warehousesBySheet[selectedSheet.name]
+          sheet: selectedSheet.name
         };
       });
-      const response = await api.importStockOpname({ items });
+      const range = getDateRange(weekDate, 'weekly');
+      const response = await api.importStockOpname({
+        items,
+        weekStart: `${range.startDate}T00:00:00.000Z`,
+        weekEnd: `${range.endDate}T23:59:59.999Z`
+      });
       setResult(response.data);
       setMessage(
-        `${response.data.adjusted} stok diperbarui, ${response.data.created_store} bahan dibuat di Store, dan ${response.data.synced_coffee} bahan baru disinkronkan ke Baraja Coffee.`
+        `${response.data.recorded} nilai SO dicatat untuk minggu ini; ${response.data.created_store} bahan baru dibuat di Store.`
       );
       if (response.data.errors?.length) {
         setError(response.data.errors
@@ -232,9 +211,9 @@ export default function StockOpnameImportPage() {
       <Navbar title="Stock Opname" />
       <main className="mx-auto w-full max-w-7xl space-y-5 p-4 sm:p-6 md:p-8">
         <header>
-          <h1 className="text-xl font-bold text-slate-900">Input Stock Opname dari Excel</h1>
+          <h1 className="text-xl font-bold text-slate-900">Pencatatan Stock Opname Mingguan</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Upload workbook, pilih satu sheet/tanggal opname, lalu periksa atau langsung sinkronkan jumlah stok ke Baraja Coffee.
+            Pilih minggu, cek penerimaan yang sudah tercatat, lalu input nilai SO dari Excel. Nilai SO hanya disimpan sebagai catatan dan tidak mengurangi atau mengubah stok.
           </p>
         </header>
 
@@ -258,10 +237,58 @@ export default function StockOpnameImportPage() {
           <p className="text-xs text-slate-500">
             Mendukung seluruh sheet dalam satu file, termasuk format dengan kolom Barang, Jumlah, Satuan, dan Harga. Sheet tanpa baris stock opname akan dilewati. Maksimal 10 MB dan 2.000 bahan.
           </p>
-          {inventoryLoading && <p className="text-sm text-slate-500">Memuat daftar gudang...</p>}
-          {!inventoryLoading && !warehouses.length && !inventoryError && (
-            <p role="alert" className="text-sm text-rose-700">Daftar gudang kosong. Stock opname belum dapat diimpor.</p>
-          )}
+          {inventoryLoading && <p className="text-sm text-slate-500">Memuat daftar produk...</p>}
+        </section>
+
+        <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 className="font-bold text-slate-900">Cek stok yang diterima</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Referensi penerimaan Store untuk minggu yang dipilih. Data ini tidak diubah oleh stock opname.
+              </p>
+            </div>
+            <label className="text-xs font-semibold text-slate-600">
+              Tanggal dalam minggu
+              <input
+                type="date"
+                value={weekDate}
+                onChange={(event) => setWeekDate(event.target.value)}
+                className="mt-1 block rounded-lg border border-slate-200 p-2 text-sm"
+              />
+            </label>
+          </div>
+          {receivedError && <p role="alert" className="text-xs text-rose-700">{receivedError}</p>}
+          {receivedLoading
+            ? <p className="text-sm text-slate-500">Memuat penerimaan mingguan...</p>
+            : (
+              <div className="max-h-72 overflow-auto">
+                <table className="min-w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100">
+                    <tr>
+                      {['Produk', 'Diterima', 'Satuan', 'Kategori'].map((heading) => (
+                        <th key={heading} className="p-2">{heading}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receivedReport.items
+                      .filter((item) => Number(item.received_quantity) > 0)
+                      .map((item) => (
+                        <tr key={item.product_id || item.product_name} className="border-t">
+                          <td className="p-2 font-semibold">{item.product_name}</td>
+                          <td className="p-2">{quantity(item.received_quantity)}</td>
+                          <td className="p-2">{item.unit_name || '-'}</td>
+                          <td className="p-2">{item.category || '-'}</td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                {!receivedReport.items.some((item) => Number(item.received_quantity) > 0) && (
+                  <p className="p-3 text-xs text-slate-500">Belum ada penerimaan pada minggu ini.</p>
+                )}
+              </div>
+            )}
         </section>
 
         {sheets.length > 0 && (
@@ -280,14 +307,14 @@ export default function StockOpnameImportPage() {
                 <button
                   type="button"
                   onClick={handleImport}
-                  disabled={busy || inventoryLoading || !!inventoryError || !warehouses.length || !selectedSheet || !!result}
+                  disabled={busy || inventoryLoading || !!inventoryError || !selectedSheet || !!result}
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   <ClipboardCheck className="h-4 w-4" />
-                  {busy ? 'Menginput...' : result ? 'Import selesai' : 'Input & Sinkronkan Stok'}
+                  {busy ? 'Menyimpan...' : result ? 'Pencatatan selesai' : 'Input SO Mingguan'}
                 </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div>
                 <label className="text-xs font-semibold text-slate-600">
                   Pilih satu sheet / tanggal stock opname
                   <select
@@ -300,26 +327,6 @@ export default function StockOpnameImportPage() {
                     {sheets.map((sheet) => (
                       <option key={sheet.name} value={sheet.name}>
                         {sheet.name} · {sheet.items.length} bahan
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs font-semibold text-slate-600">
-                  Gudang untuk tanggal terpilih
-                  <select
-                    aria-label="Gudang stock opname"
-                    value={selectedSheet ? warehousesBySheet[selectedSheet.name] || '' : ''}
-                    onChange={(event) => selectedSheet && setWarehousesBySheet((previous) => ({
-                      ...previous,
-                      [selectedSheet.name]: event.target.value
-                    }))}
-                    disabled={!selectedSheet || busy || !!result}
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm"
-                  >
-                    <option value="">Pilih gudang</option>
-                    {warehouses.map((warehouse) => (
-                      <option key={warehouse.warehouse_id} value={warehouse.warehouse_id}>
-                        {warehouse.name} {warehouse.code ? `(${warehouse.code})` : ''}
                       </option>
                     ))}
                   </select>
@@ -352,7 +359,7 @@ export default function StockOpnameImportPage() {
                 <span>
                   <span className="block font-semibold">Lewati konfirmasi nama dan satuan per baris</span>
                   Nama yang cocok persis tetap dipetakan otomatis. Baris yang tidak dipetakan memakai nama serta satuan dari Excel dan dibuat sebagai bahan baru.
-                  Satuan seperti kg ke g dikonversi otomatis oleh sinkronisasi jika satuannya dikenali.
+                  Nilai SO disimpan sebagai pencatatan lokal dan tidak mengubah stok Store maupun Baraja Coffee.
                 </span>
               </label>
               <label className="block text-xs font-semibold text-slate-600">

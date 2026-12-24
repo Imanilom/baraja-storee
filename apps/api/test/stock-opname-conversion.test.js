@@ -5,6 +5,7 @@ const Product = require('../src/modules/products/product.model');
 const Unit = require('../src/modules/products/unit.model');
 const coffeeInventoryService = require('../src/modules/integrations/coffee-inventory.service');
 const stockOpnameService = require('../src/modules/inventory/stock-opname.service');
+const StockOpnameRecord = require('../src/modules/inventory/stock-opname-record.model');
 
 async function run() {
   assert.equal(stockOpnameService.getKnownUnitFactor('Kilogram', 'ons'), 10);
@@ -65,6 +66,8 @@ async function run() {
     };
 
     const result = await stockOpnameService.importStockOpname({
+      weekStart: '2026-10-24T00:00:00.000Z',
+      weekEnd: '2026-10-30T23:59:59.999Z',
       items: [
         {
           name: 'Almond',
@@ -94,16 +97,16 @@ async function run() {
     });
 
     assert.deepEqual(result.errors, []);
-    assert.equal(result.adjusted, 3);
-    assert.equal(result.synced_coffee, 1);
-    assert.equal(mappings.length, 1);
-    assert.equal(mappings[0].store_product_id, almond._id.toString());
-    assert.equal(mappings[0].source_unit, 'Kilogram');
-    assert.equal(mappings[0].conversion_factor, 1000);
-    assert.equal(adjustments[0].actualStock, 2000);
-    assert.equal(adjustments[1].actualStock, 500);
-    assert.equal(adjustments[2].productId, vanillaCoffeeId);
-    assert.equal(adjustments[2].actualStock, 1.5);
+    assert.equal(result.recorded, 3);
+    assert.equal(result.created_store, 0);
+    assert.equal(mappings.length, 0);
+    assert.equal(adjustments.length, 0);
+    const saved = await StockOpnameRecord.findOne().lean();
+    assert.equal(saved.items.length, 3);
+    assert.deepEqual(saved.items.map((item) => item.quantity), [2, 2, 1.5]);
+    assert.equal(saved.items[0].name, 'Almond');
+    assert.equal(saved.items[1].name, 'Cocoa');
+    assert.equal(saved.items[2].name, 'Vanilla');
     console.log('Stock opname unit conversion tests passed.');
   } finally {
     coffeeInventoryService.getCoffeeInventory = originalGetInventory;

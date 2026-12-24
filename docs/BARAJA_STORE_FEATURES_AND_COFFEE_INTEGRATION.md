@@ -51,7 +51,9 @@ Endpoint utama dikelompokkan di bawah `/api/v1`: `auth`, `users`, `dashboard`, `
 | `/waste` | Pencatatan dan sinkronisasi waste |
 | `/laba-rugi`, `/financial-statements`, `/cash-flow`, `/cash-flow-report`, `/debt-planning`, `/overhead` | Laba rugi, neraca/laporan keuangan, arus kas, kewajiban, dan overhead |
 
-Laporan historis mendukung rentang mingguan dan bulanan. Perhitungan HPP laporan memakai pembelian dan penjualan POS sesuai periode yang dipilih; ketersediaan lapisan biaya saldo awal tetap bergantung pada data sumber.
+Laporan laba rugi mengambil penjualan produk POS dan resep dari Baraja Coffee. HPP produk dihitung dari pemakaian bahan resep (termasuk topping, add-on, dan bumbu campuran yang valid) dikalikan harga beli rata-rata tertimbang dari transaksi pembelian Store yang terverifikasi sampai akhir periode. Relasi bahan Coffee ke produk Store harus memiliki SKU/pemetaan dan konversi satuan yang valid. Bila resep, pemetaan, satuan, atau harga beli tidak lengkap, HPP total, laba kotor, dan laba bersih ditandai belum lengkap—biaya yang diketahui tetap ditampilkan, tetapi tidak dipakai seolah-olah total penuh.
+
+Invoice pembelian tetap ditampilkan sebagai rincian akuisisi/persediaan dan bukan lagi dipakai sebagai pengganti COGS barang terjual. Laporan keuangan memakai hasil HPP resep yang sama; pembelian terverifikasi tetap menjadi basis rekonsiliasi persediaan.
 
 Ekspor invoice mingguan dapat mengalokasikan saldo kredit yang tersedia secara manual ke invoice terpilih. Potongan dibatasi oleh nilai invoice dan saldo kredit, dicatat pada ledger, ditampilkan di PDF invoice, dan tidak dapat diubah setelah diterbitkan; sisa kredit tetap tersedia untuk periode berikutnya.
 
@@ -75,11 +77,11 @@ Ekspor invoice mingguan dapat mengalokasikan saldo kredit yang tersedia secara m
 
 Halaman `/conversions` menautkan produk pembelian Store ke bahan Baraja Coffee. Untuk bahan baru, pilih satuan stok/resep Coffee dan faktor konversinya sebelum membuat pemetaan; produk baru di Store tidak otomatis dibuat sebagai bahan Coffee dengan satuan yang belum dikonfirmasi. Resep hanya dapat memakai bahan yang sudah dipetakan, sehingga satuan resep selalu merujuk ke bahan dan satuan stok Coffee.
 
-Jika bahan dengan SKU/nama cocok sudah ada di Coffee, sistem mencoba memetakannya bila konversi satuan umum (seperti kg↔g atau l↔ml) dapat dihitung. Untuk bahan kemasan atau satuan khusus, pilih/isi satuan target dan faktor secara manual. Contoh: `1 ikat pisang = 1.000 gram`; stok Coffee bertambah 1.000 gram untuk setiap ikat yang diterima, dan resep dapat memakai 250 gram. Impor stock opname tetap dapat membuat pemetaan otomatis dengan satuan Store; atur pemetaan khusus sebelum impor bila satuannya perlu dikonversi.
+Jika bahan dengan SKU/nama cocok sudah ada di Coffee, sistem mencoba memetakannya bila konversi satuan umum (seperti kg↔g atau l↔ml) dapat dihitung. Untuk bahan kemasan atau satuan khusus, pilih/isi satuan target dan faktor secara manual. Contoh: `1 ikat pisang = 1.000 gram`; stok Coffee bertambah 1.000 gram untuk setiap ikat yang diterima, dan resep dapat memakai 250 gram. Stock opname Store dipisahkan dari saldo Coffee: nilai SO mingguan hanya dicatat sebagai record lokal dan tidak membuat pemetaan atau mengubah stok Coffee.
 
 Makna faktor pemetaan: **jumlah satuan stok Coffee untuk satu satuan pembelian Store**.
 
-Contoh: `1 Kilogram Store = 1.000 gram Coffee`, sehingga receiving `2 Kilogram` menambah `2.000 gram` stok. Faktor digunakan saat penerimaan; impor stock opname juga mengonversi satuan yang diketahui atau menggunakan faktor pemetaan. Jika satuan tidak cocok dan tidak ada konversi yang dapat dipastikan, proses menampilkan error—bukan menganggap faktor `1`.
+Contoh: `1 Kilogram Store = 1.000 gram Coffee`, sehingga receiving `2 Kilogram` menambah `2.000 gram` stok. Faktor digunakan saat penerimaan. Stock opname mingguan tidak memakai faktor konversi untuk menyesuaikan stok; nilai yang diinput disimpan apa adanya untuk pencatatan.
 
 Coffee menyimpan pemetaan aktif dan mencegah satu bahan Coffee dipetakan aktif ke beberapa produk Store. Produk yang sama tidak boleh ditautkan berulang dengan ID berbeda tanpa meninjau pemetaan yang ada.
 
@@ -96,7 +98,7 @@ Event penerimaan dibuat idempotent. Approval/posting memeriksa saldo pembelian t
 ### 5.4 Waste, resep, dan stok
 
 - Waste saat penerimaan dikirim bersama receiving; waste setelah receiving disinkronkan sebagai event tersendiri.
-- Resep dan saldo stok Coffee tetap menjadi sumber perhitungan stok menu. Store menyediakan akses integrasi resep dan stock opname, bukan ledger stok Coffee kedua.
+- Resep dan saldo stok Coffee tetap menjadi sumber perhitungan stok menu. Store menyediakan akses integrasi resep dan pencatatan stock opname lokal, bukan ledger stok Coffee kedua.
 - Pengguna berwenang dapat membuat, mengubah, dan menghapus bumbu campuran dari halaman `/recipes`. Bumbu disimpan oleh Coffee dengan hasil batch dan bahan; resep menu hanya dapat memakai bumbu yang siap, dan takarannya harus memakai satuan hasil batch. HPP serta stok menu terkait dihitung ulang ketika bumbu berubah.
 - Halaman `/prep-stock` memakai definisi prep, gudang, batch, stok, dan unit QR milik Coffee. Posting batch melalui worker Coffee mengurangi bahan input dan menambah produk output secara transaksional; Store tidak membuat saldo prep atau QR terpisah.
 - Produksi tetap mengikuti status `DRAFT` → `PENDING_APPROVAL` → `APPROVED` → `POSTED`. QR hanya tersedia setelah stok berhasil diposting. Tombol cetak membuka dialog browser; printer stiker harus terpasang dan ukuran media dikonfigurasi pada driver printer (layout default 50 × 30 mm).

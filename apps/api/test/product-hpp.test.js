@@ -224,6 +224,52 @@ const run = async () => {
     assert.strictEqual(optionHpp.total_cogs, 19833.33);
     assert.strictEqual(optionHpp.product_breakdown[0].ingredients.length, 3);
 
+    const mixHpp = await calculateProductHpp({
+      end: new Date('2026-11-30T23:59:59.999Z'),
+      sales: [{
+        menuItemId: 'menu-mix',
+        productName: 'Kopi dengan bumbu',
+        quantity: 2,
+        subtotal: 50000,
+        recipeCostAvailable: true
+      }],
+      recipesData: {
+        recipes: [{
+          menuItemId: { _id: 'menu-mix' },
+          baseIngredients: [],
+          mixIngredients: [{
+            mixId: { _id: 'mix-1' },
+            mixName: 'Konsentrat',
+            quantity: 50,
+            unit: 'ml'
+          }]
+        }],
+        mixes: [{
+          _id: 'mix-1',
+          name: 'Konsentrat',
+          outputQuantity: 100,
+          outputUnit: 'ml',
+          isDraft: false,
+          ingredients: [{
+            productId: { _id: 'amphi-product-1' },
+            quantity: 1,
+            unit: 'Gram'
+          }]
+        }],
+        products: [{
+          product_id: 'amphi-product-1',
+          sku: product.sku,
+          name: product.name,
+          unit: 'Gram',
+          recipe_unit: 'Gram',
+          recipe_conversion_factor: 1
+        }]
+      }
+    });
+    assert.strictEqual(mixHpp.complete, true);
+    assert.strictEqual(mixHpp.total_cogs, 11666.67);
+    assert.strictEqual(mixHpp.product_breakdown[0].ingredients[0].quantity_per_sale, 0.5);
+
     const invalidUnit = await calculateProductHpp({
       start: new Date('2026-11-01T00:00:00.000Z'),
       end: new Date('2026-11-30T23:59:59.999Z'),
@@ -287,6 +333,37 @@ const run = async () => {
     assert.strictEqual(incomplete.complete, false);
     assert.strictEqual(incomplete.total_cogs, null);
     assert.strictEqual(incomplete.missing_products.length, 1);
+
+    const invalidMix = await calculateProductHpp({
+      end: new Date('2026-11-30T23:59:59.999Z'),
+      sales: [{
+        menuItemId: 'menu-invalid-mix',
+        productName: 'Kopi mix belum siap',
+        quantity: 1,
+        recipeCostAvailable: true
+      }],
+      recipesData: {
+        recipes: [{
+          menuItemId: { _id: 'menu-invalid-mix' },
+          mixIngredients: [{
+            mixId: { _id: 'draft-mix' },
+            mixName: 'Draft mix',
+            quantity: 5,
+            unit: 'ml'
+          }]
+        }],
+        mixes: [{
+          _id: 'draft-mix',
+          outputQuantity: 10,
+          outputUnit: 'ml',
+          isDraft: true,
+          ingredients: []
+        }],
+        products: []
+      }
+    });
+    assert.strictEqual(invalidMix.complete, false);
+    assert.match(invalidMix.missing_products[0].reason, /Bumbu campuran/);
     console.log('Recipe-based product HPP tests passed.');
   } finally {
     await mongoose.disconnect();

@@ -146,7 +146,6 @@ export default function ProductsPage() {
     setEditingProduct(null);
     setCoffeeProductId('');
     setCoffeeConversionFactor('1');
-    setNewCoffeeCategory('food');
     setFormData({
       name: '',
       item_type: 'groceries',
@@ -168,7 +167,6 @@ export default function ProductsPage() {
     const mappedIngredient = coffeeIngredientByStoreProductId.get(p._id);
     setCoffeeProductId(mappedIngredient?.product_id || '');
     setCoffeeConversionFactor(String(mappedIngredient?.store_unit_conversion_factor || 1));
-    setNewCoffeeCategory('food');
     setFormData({
       name: p.name,
       item_type: p.item_type || 'groceries',

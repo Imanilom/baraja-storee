@@ -554,7 +554,7 @@ export default function FinancialStatementsPage() {
                     <div className="mt-3 space-y-2 text-xs">
                       <div className="flex justify-between"><span>Pendapatan</span><span>{money(report.income_statement.revenue)}</span></div>
                       <div className="flex justify-between">
-                        <span>HPP <span className="text-[10px] text-slate-400">({report.income_statement.invoice_count || 0} invoice)</span></span>
+                        <span>HPP <span className="text-[10px] text-slate-400">({report.income_statement.product_count || 0} menu/produk)</span></span>
                         <span>{report.income_statement.cost_of_goods_sold === null
                           ? `Data parsial (${money(report.income_statement.known_cost_of_goods_sold)})`
                           : money(report.income_statement.cost_of_goods_sold)}</span>

@@ -1,6 +1,8 @@
 const Overhead = require('../overheads/overhead.model');
 const oauth2ClientService = require('./oauth2-client.service');
 const invoiceService = require('../invoices/invoice.service');
+const coffeeInventoryService = require('../integrations/coffee-inventory.service');
+const { calculateProductHpp } = require('./product-hpp.service');
 
 const dateToLocalIso = (date) => [
   date.getFullYear(),
@@ -53,22 +55,40 @@ class ProfitLossService {
     const dateFilter = { $gte: range.start, $lte: range.end };
 
     // 1. Fetch sales & revenue from external API via OAuth 2
-    const [salesReport, invoices] = await Promise.all([
+    const reportStartDate = dateToLocalIso(range.start);
+    const reportEndDate = dateToLocalIso(range.end);
+    const [salesReport, invoices, productSales, recipesData] = await Promise.all([
       oauth2ClientService.fetchExternalSalesData(
         period,
-        range.start.toISOString(),
-        range.end.toISOString()
+        reportStartDate,
+        reportEndDate
       ),
       invoiceService.getInvoicesForDateRange(
-        dateToLocalIso(range.start),
-        dateToLocalIso(range.end)
-      )
+        reportStartDate,
+        reportEndDate
+      ),
+      oauth2ClientService.fetchProductSales(reportStartDate, reportEndDate),
+      coffeeInventoryService.getCoffeeRecipes()
     ]);
     const totalRevenue = salesReport.total_sales;
-    const totalCogs = Math.round(invoices.reduce(
-      (total, invoice) => total + (Number(invoice.grand_total) || 0),
-      0
+    const productHpp = await calculateProductHpp({
+      sales: productSales.products,
+      recipesData,
+      end: range.end
+    });
+    const totalCogs = productHpp.total_cogs;
+    const knownCogs = productHpp.known_cogs;
+    const purchaseInvoiceTotal = Math.round(invoices.reduce(
+      (total, invoice) => total + (Number(invoice.grand_total) || 0), 0
     ) * 100) / 100;
+    const purchaseInvoiceBreakdown = invoices.map((invoice) => ({
+      invoice_number: invoice.invoice_number,
+      invoice_date: invoice.invoice_date,
+      marketlist_number: invoice.marketlist_id?.marketlist_number || '',
+      supplier_name: invoice.supplier_id?.name || '',
+      grand_total: Number(invoice.grand_total) || 0,
+      status: invoice.status
+    }));
 
     // 3. Fetch Real Overhead Expenses from database
     const overheadFilter = { expense_date: dateFilter };
@@ -92,13 +112,13 @@ class ProfitLossService {
     }
 
     // 4. Profit Calculations
-    const grossProfit = totalRevenue - totalCogs;
-    const grossMarginPercent = totalRevenue > 0
+    const grossProfit = productHpp.complete ? totalRevenue - totalCogs : null;
+    const grossMarginPercent = productHpp.complete && totalRevenue > 0
       ? Number(((grossProfit / totalRevenue) * 100).toFixed(2))
       : null;
 
-    const netProfit = grossProfit - opExpenses;
-    const netMarginPercent = totalRevenue > 0
+    const netProfit = productHpp.complete ? grossProfit - opExpenses : null;
+    const netMarginPercent = productHpp.complete && totalRevenue > 0
       ? Number(((netProfit / totalRevenue) * 100).toFixed(2))
       : null;
 
@@ -112,10 +132,15 @@ class ProfitLossService {
       summary: {
         total_revenue: totalRevenue,
         total_cogs: totalCogs,
-        cogs_complete: true,
-        known_cogs: totalCogs,
+        cogs_complete: productHpp.complete,
+        known_cogs: knownCogs,
+        cogs_product_count: productHpp.product_breakdown.length,
+        cogs_sales_product_count: productSales.products.length,
+        cogs_missing_products: productHpp.missing_products,
+        purchase_invoice_total: purchaseInvoiceTotal,
+        purchase_invoice_count: invoices.length,
+        // Legacy field retained for existing API consumers.
         cogs_invoice_count: invoices.length,
-        cogs_missing_products: [],
         gross_profit: grossProfit,
         gross_margin_percentage: grossMarginPercent,
         operating_expenses: opExpenses,
@@ -128,15 +153,10 @@ class ProfitLossService {
       payment_breakdown: salesReport.payment_breakdown || [],
       total_payment_income: salesReport.total_payment_income || 0,
       daily_trends: salesReport.daily_trends || [],
-      invoice_cogs_breakdown: invoices.map((invoice) => ({
-        invoice_number: invoice.invoice_number,
-        invoice_date: invoice.invoice_date,
-        marketlist_number: invoice.marketlist_id?.marketlist_number || '',
-        supplier_name: invoice.supplier_id?.name || '',
-        grand_total: Number(invoice.grand_total) || 0,
-        status: invoice.status
-      })),
-      product_cogs_breakdown: [],
+      purchase_invoice_breakdown: purchaseInvoiceBreakdown,
+      // Legacy field retained for existing API consumers.
+      invoice_cogs_breakdown: purchaseInvoiceBreakdown,
+      product_cogs_breakdown: productHpp.product_breakdown,
       overhead_breakdown: Object.entries(overheadByCategory).map(([category, amount]) => ({
         category,
         amount

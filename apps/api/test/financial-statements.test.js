@@ -13,22 +13,30 @@ const run = async () => {
   });
   const originalCalculateProfitLoss = profitLossService.calculateProfitLoss;
   let includeClearingPayment = false;
+  let incompleteCogs = false;
 
   try {
     await mongoose.connect(mongod.getUri());
-    profitLossService.calculateProfitLoss = async () => ({
-      summary: {
-        total_revenue: includeClearingPayment ? 100 : 0,
-        total_cogs: null,
-        known_cogs: 0,
-        cogs_complete: false,
-        operating_expenses: 0,
-        net_profit: null
-      },
-      payment_breakdown: includeClearingPayment
-        ? [{ method: 'unknown-method', total_income: 100 }]
-        : []
-    });
+    profitLossService.calculateProfitLoss = async ({ endDate }) => {
+      const cogs = new Date(endDate).getDate() <= 7 ? 100000 : 200000;
+      return {
+        summary: {
+          total_revenue: includeClearingPayment ? 100 : 0,
+          total_cogs: incompleteCogs ? null : cogs,
+          known_cogs: incompleteCogs ? 100000 : cogs,
+          cogs_complete: !incompleteCogs,
+          cogs_product_count: 1,
+          cogs_missing_products: incompleteCogs
+            ? [{ product_name: 'Menu belum dipetakan', reason: 'Resep tidak tersedia.' }]
+            : [],
+          operating_expenses: 0,
+          net_profit: null
+        },
+        payment_breakdown: includeClearingPayment
+          ? [{ method: 'unknown-method', total_income: 100 }]
+          : []
+      };
+    };
 
     await assert.rejects(
       financialStatements.service.saveOpeningBalance({
@@ -160,13 +168,13 @@ const run = async () => {
       startDate: '2025-01-01',
       endDate: '2025-01-31'
     });
-    assert.strictEqual(report.income_statement.cost_of_goods_sold, 540000);
+    assert.strictEqual(report.income_statement.cost_of_goods_sold, 200000);
     assert.strictEqual(report.income_statement.invoice_count, 2);
     assert.strictEqual(report.income_statement.hpp_complete, true);
     assert.strictEqual(report.balance_sheet.balanced, true);
-    assert.strictEqual(report.balance_sheet.total_assets, 980);
-    assert.strictEqual(report.balance_sheet.total_equity, 980);
-    assert.strictEqual(report.income_statement.net_profit, -540020);
+    assert.strictEqual(report.balance_sheet.total_assets, 340980);
+    assert.strictEqual(report.balance_sheet.total_equity, 340980);
+    assert.strictEqual(report.income_statement.net_profit, -200020);
     assert.strictEqual(report.cash_flow_statement.opening_cash_and_bank, 1000);
     assert.strictEqual(report.cash_flow_statement.ending_cash_and_bank, 900);
     assert.strictEqual(report.cash_flow_statement.net_change, -100);
@@ -181,9 +189,24 @@ const run = async () => {
       startDate: '2025-01-01',
       endDate: '2025-01-07'
     });
-    assert.strictEqual(weeklyReport.income_statement.cost_of_goods_sold, 230000);
+    assert.strictEqual(weeklyReport.income_statement.cost_of_goods_sold, 100000);
     assert.strictEqual(weeklyReport.income_statement.invoice_count, 1);
 
+    incompleteCogs = true;
+    const reportWithIncompleteCogs = await financialStatements.service.getStatements({
+      startDate: '2025-01-01',
+      endDate: '2025-01-31'
+    });
+    assert.strictEqual(reportWithIncompleteCogs.income_statement.cost_of_goods_sold, null);
+    assert.strictEqual(reportWithIncompleteCogs.income_statement.known_cost_of_goods_sold, 100000);
+    assert.strictEqual(reportWithIncompleteCogs.income_statement.hpp_complete, false);
+    assert.strictEqual(reportWithIncompleteCogs.income_statement.net_profit, null);
+    assert.strictEqual(
+      reportWithIncompleteCogs.warnings.some((warning) => warning.includes('HPP periode belum lengkap')),
+      true
+    );
+
+    incompleteCogs = false;
     includeClearingPayment = true;
     const reportWithClearing = await financialStatements.service.getStatements({
       startDate: '2025-01-01',

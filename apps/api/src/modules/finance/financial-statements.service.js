@@ -564,10 +564,7 @@ class FinancialStatementsService {
       error.statusCode = 422;
       throw error;
     }
-    const [periodInvoiceTotal, cumulativeInvoiceTotal] = await Promise.all([
-      getInvoiceTotal(startDate, endDate),
-      getInvoiceTotal(openingDate, endDate)
-    ]);
+    const periodInvoiceTotal = await getInvoiceTotal(startDate, endDate);
 
     const warnings = [];
     const localEntries = await syncLocalJournal(openingDate, endDate);
@@ -632,6 +629,17 @@ class FinancialStatementsService {
     }));
     const cumulativePayments = getPaymentTotals(cumulativeProfitLoss?.payment_breakdown);
     const cumulativeRevenue = Number(cumulativeProfitLoss?.summary?.total_revenue) || 0;
+    const periodCogsComplete = periodProfitLoss?.summary?.cogs_complete === true;
+    const cumulativeCogsComplete = cumulativeProfitLoss?.summary?.cogs_complete === true;
+    const periodCogs = periodCogsComplete
+      ? Number(periodProfitLoss.summary.total_cogs) || 0
+      : null;
+    const cumulativeCogs = cumulativeCogsComplete
+      ? Number(cumulativeProfitLoss.summary.total_cogs) || 0
+      : null;
+    const knownPeriodCogs =
+      (Number(periodProfitLoss?.summary?.known_cogs) || 0) +
+      manualPeriodIncome.cost_of_goods_sold;
     const paymentDifference = roundMoney(cumulativePayments.received - cumulativeRevenue);
     const addAccountBalance = (accountCode, amount) => {
       const account = accountBalances.find((item) => item.code === accountCode);
@@ -642,7 +650,11 @@ class FinancialStatementsService {
     addAccountBalance('1090', cumulativePayments.clearing);
     if (paymentDifference < 0) addAccountBalance('1030', Math.abs(paymentDifference));
     if (paymentDifference > 0) addAccountBalance('2030', paymentDifference);
-    addAccountBalance('1040', -cumulativeInvoiceTotal.amount);
+    if (cumulativeCogs !== null) {
+      addAccountBalance('1040', -cumulativeCogs);
+    } else {
+      warnings.push('Saldo persediaan belum final karena HPP kumulatif belum lengkap.');
+    }
     const assets = accountBalances
       .filter((account) => account.type === 'asset')
       .map((account) => ({
@@ -655,10 +667,10 @@ class FinancialStatementsService {
     const expenses = accountBalances.filter((account) => account.type === 'expense');
     const periodRevenue = revenue.reduce((sum, account) => sum + balanceFor(account, periodBalances), 0);
     const periodExpense = expenses.reduce((sum, account) => sum + balanceFor(account, periodBalances), 0);
-    const currentPeriodNetIncome = periodProfitLoss
+    const currentPeriodNetIncome = periodProfitLoss && periodCogsComplete
       ? roundMoney(
         Number(periodProfitLoss.summary.total_revenue || 0) -
-        periodInvoiceTotal.amount -
+        periodCogs -
         Number(periodProfitLoss.summary.operating_expenses || 0) +
         balanceFor(accountByCode.get('4020'), otherSourcePeriodBalances) -
         balanceFor(accountByCode.get('6020'), otherSourcePeriodBalances) +
@@ -666,10 +678,10 @@ class FinancialStatementsService {
         manualPeriodIncome.expenses
       )
       : null;
-    const cumulativeNetIncome = cumulativeProfitLoss
+    const cumulativeNetIncome = cumulativeProfitLoss && cumulativeCogsComplete
       ? roundMoney(
         Number(cumulativeProfitLoss.summary.total_revenue || 0) -
-        cumulativeInvoiceTotal.amount -
+        cumulativeCogs -
         Number(cumulativeProfitLoss.summary.operating_expenses || 0) +
         balanceFor(accountByCode.get('4020'), otherSourceBalances) -
         balanceFor(accountByCode.get('6020'), otherSourceBalances) +
@@ -689,6 +701,15 @@ class FinancialStatementsService {
 
     if (!periodProfitLoss || !cumulativeProfitLoss) {
       warnings.push('Neraca dan arus kas belum lengkap karena data penjualan Amphitheater tidak tersedia.');
+    }
+    if (periodProfitLoss && !periodCogsComplete) {
+      const missingCount = periodProfitLoss.summary.cogs_missing_products?.length || 0;
+      warnings.push(
+        `HPP periode belum lengkap${missingCount ? `: ${missingCount} produk/menu belum dapat dihitung` : ''}.`
+      );
+    }
+    if (cumulativeProfitLoss && !cumulativeCogsComplete) {
+      warnings.push('HPP kumulatif belum lengkap; laba berjalan belum dapat ditetapkan.');
     }
     if (accountBalances.find((account) => account.code === '2030')?.balance > 0) {
       warnings.push('Ada penerimaan uang yang belum diklasifikasikan sebagai pendapatan atau modal.');
@@ -774,13 +795,12 @@ class FinancialStatementsService {
             manualPeriodIncome.revenue
           )
           : roundMoney(periodRevenue),
-        cost_of_goods_sold: roundMoney(
-          periodInvoiceTotal.amount + manualPeriodIncome.cost_of_goods_sold
-        ),
-        known_cost_of_goods_sold: roundMoney(
-          periodInvoiceTotal.amount + manualPeriodIncome.cost_of_goods_sold
-        ),
+        cost_of_goods_sold: periodCogsComplete
+          ? roundMoney(periodCogs + manualPeriodIncome.cost_of_goods_sold)
+          : null,
+        known_cost_of_goods_sold: roundMoney(knownPeriodCogs),
         invoice_count: periodInvoiceTotal.count,
+        product_count: Number(periodProfitLoss?.summary?.cogs_product_count) || 0,
         operating_expenses: periodProfitLoss
           ? roundMoney(
             Number(periodProfitLoss.summary.operating_expenses || 0) +
@@ -797,7 +817,7 @@ class FinancialStatementsService {
           manualPeriodIncome.expenses
         ),
         net_profit: currentPeriodNetIncome,
-        hpp_complete: true
+        hpp_complete: periodCogsComplete
       },
       cash_flow_statement: {
         method: 'direct',
@@ -808,8 +828,9 @@ class FinancialStatementsService {
       },
       notes: [
         'Laporan menggunakan basis akrual untuk pembelian, utang, overhead, dan penjualan yang terhubung.',
-        'HPP dihitung dari total grand total invoice yang tidak dibatalkan berdasarkan tanggal invoice dalam periode laporan; invoice mingguan dijumlahkan untuk periode bulanan.',
-        'Saldo persediaan dihitung dari saldo awal, pembelian terverifikasi, dan HPP; koreksi stok fisik perlu dicatat sebagai jurnal penyesuaian.',
+        'HPP penjualan dihitung dari resep produk POS dan harga beli rata-rata tertimbang dari pembelian terverifikasi; menu/bahan yang belum terpetakan membuat HPP berstatus parsial.',
+        'Invoice pembelian digunakan untuk rekonsiliasi akuisisi persediaan, bukan sebagai pengganti HPP barang yang terjual.',
+        'Saldo persediaan dihitung dari saldo awal ditambah pembelian terverifikasi dikurangi HPP penjualan; koreksi stok fisik perlu dicatat sebagai jurnal penyesuaian.',
         'Aset tetap, penyusutan, piutang, pinjaman, prive, dan transaksi di luar sumber terintegrasi harus dimasukkan pada saldo awal atau jurnal penyesuaian.',
         'Laporan ini disusun dalam format SAK EMKM dan tetap memerlukan pemeriksaan serta persetujuan akuntan.'
       ],

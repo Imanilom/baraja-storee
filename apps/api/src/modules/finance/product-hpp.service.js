@@ -26,6 +26,42 @@ const selectedRecipeIngredients = (recipe, sale) => {
   return ingredients;
 };
 
+function expandRecipeIngredients(recipe, sale, mixesById) {
+  const ingredients = selectedRecipeIngredients(recipe, sale);
+  for (const recipeMix of recipe.mixIngredients || []) {
+    const mixId = String(recipeMix.mixId?._id || recipeMix.mixId || '');
+    const mix = mixesById.get(mixId);
+    const quantity = Number(recipeMix.quantity);
+    const outputQuantity = Number(mix?.outputQuantity);
+    if (!mix || mix.isDraft || !Number.isFinite(quantity) || quantity < 0 ||
+        !Number.isFinite(outputQuantity) || outputQuantity <= 0 ||
+        normalize(recipeMix.unit) !== normalize(mix.outputUnit) ||
+        !Array.isArray(mix.ingredients) || mix.ingredients.length === 0) {
+      return {
+        ingredients,
+        unavailableReason: `Bumbu campuran ${recipeMix.mixName || 'produk'} belum lengkap atau satuannya tidak sesuai.`
+      };
+    }
+
+    const batchRatio = quantity / outputQuantity;
+    for (const mixIngredient of mix.ingredients) {
+      const mixIngredientQuantity = Number(mixIngredient.quantity);
+      if (!Number.isFinite(mixIngredientQuantity) || mixIngredientQuantity < 0 ||
+          !mixIngredient.productId || !mixIngredient.unit) {
+        return {
+          ingredients,
+          unavailableReason: `Komposisi bumbu campuran ${mix.name || recipeMix.mixName || 'produk'} belum lengkap.`
+        };
+      }
+      ingredients.push({
+        ...mixIngredient,
+        quantity: mixIngredientQuantity * batchRatio
+      });
+    }
+  }
+  return { ingredients, unavailableReason: '' };
+}
+
 async function getWeightedAveragePurchaseCosts(asOfDate) {
   const purchases = await Purchase.find({
     status: 'verified',
@@ -137,6 +173,9 @@ async function calculateProductHpp({ sales, recipesData, end }) {
   const productsById = new Map(
     (recipesData.products || []).map((product) => [String(product.product_id), product])
   );
+  const mixesById = new Map(
+    (recipesData.mixes || []).map((mix) => [String(mix._id), mix])
+  );
   const missing = [];
   const productBreakdown = [];
   let knownCogs = 0;
@@ -150,10 +189,23 @@ async function calculateProductHpp({ sales, recipesData, end }) {
       continue;
     }
 
+    const expandedRecipe = expandRecipeIngredients(recipe, sale, mixesById);
+    if (expandedRecipe.unavailableReason) {
+      missing.push({ product_name: sale.productName, reason: expandedRecipe.unavailableReason });
+      continue;
+    }
+    if (expandedRecipe.ingredients.length === 0) {
+      missing.push({
+        product_name: sale.productName,
+        reason: 'Resep produk belum memiliki bahan baku yang dapat dihitung.'
+      });
+      continue;
+    }
+
     let unitCost = 0;
     const ingredientDetails = [];
     let unavailableReason = '';
-    for (const ingredient of selectedRecipeIngredients(recipe, sale)) {
+    for (const ingredient of expandedRecipe.ingredients) {
       const productId = String(ingredient.productId?._id || ingredient.productId || '');
       const product = productsById.get(productId) || ingredient.productId;
       const sku = normalize(product?.sku);

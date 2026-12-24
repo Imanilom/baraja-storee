@@ -2,7 +2,7 @@ const ExcelJS = require('exceljs');
 const Product = require('../products/product.model');
 const Category = require('../products/category.model');
 const Unit = require('../products/unit.model');
-const coffeeInventoryService = require('../integrations/coffee-inventory.service');
+const StockOpnameRecord = require('./stock-opname-record.model');
 
 const normalizeName = (value) => String(value || '')
   .normalize('NFD')
@@ -126,49 +126,26 @@ async function findOrCreateStoreProduct(item, department) {
   return { product, created: true };
 }
 
-function findCoffeeIngredient(ingredients, item, product) {
-  const mapped = ingredients.find((ingredient) =>
-    String(ingredient.store_product_id || '') === product._id.toString()
-  );
-  if (mapped) return mapped;
-  const sku = normalizeName(item.sku || product.sku);
-  const name = normalizeName(item.name);
-  return ingredients.find((ingredient) => {
-    if (ingredient.store_product_id) return false;
-    return (sku && normalizeName(ingredient.sku) === sku) ||
-      normalizeName(ingredient.name) === name;
-  });
-}
-
-function getCoffeeCategory(category) {
-  const value = normalizeName(category);
-  if (/cup|plastic|plastik|paper|kertas|packaging/.test(value)) return 'packaging';
-  if (/cake|bread|pastry|instan/.test(value)) return 'instan';
-  if (/beverage|kopi|teh|susu|coklat|sirup/.test(value)) return 'beverages';
-  if (/perlengkapan/.test(value)) return 'perlengkapan';
-  return 'food';
-}
-
-async function importStockOpname({ items, handledBy }) {
+async function importStockOpname({ items, handledBy, weekStart, weekEnd }) {
   if (!Array.isArray(items) || items.length === 0 || items.length > 2000) {
     throw Object.assign(new Error('Impor harus berisi 1 sampai 2.000 baris bahan.'), { statusCode: 400 });
   }
 
-  const inventory = await coffeeInventoryService.getCoffeeInventory();
-  if (!Array.isArray(inventory?.ingredients) || !Array.isArray(inventory?.warehouses)) {
-    throw Object.assign(new Error('Data gudang atau bahan Baraja Coffee tidak valid.'), { statusCode: 502 });
+  const start = weekStart ? new Date(weekStart) : null;
+  const end = weekEnd ? new Date(weekEnd) : null;
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+    throw Object.assign(new Error('Periode minggu stock opname tidak valid.'), { statusCode: 400 });
   }
 
-  const warehouseIds = new Set(inventory.warehouses.map((warehouse) => String(warehouse.warehouse_id)));
-  const results = { created_store: 0, synced_coffee: 0, adjusted: 0, errors: [] };
+  const results = { recorded: 0, created_store: 0, errors: [] };
   const productCache = new Map();
-  const ingredientCache = [...inventory.ingredients];
+  const recordItems = [];
+  let sourceSheet = '';
 
   for (const [index, item] of items.entries()) {
     const name = String(item?.name || '').trim();
-    const warehouseId = String(item?.warehouseId || '');
     const actualStock = item?.actualStock;
-    if (!name || !warehouseIds.has(warehouseId) ||
+    if (!name ||
         (actualStock !== null && actualStock !== undefined &&
           (!Number.isFinite(Number(actualStock)) || Number(actualStock) < 0)) ||
         (item?.unitPrice !== null && item?.unitPrice !== undefined &&
@@ -177,7 +154,7 @@ async function importStockOpname({ items, handledBy }) {
         row: index + 1,
         sheet: item?.sheet || '',
         item: name || '(tanpa nama)',
-        message: 'Nama, gudang, stok, atau harga satuan tidak valid.'
+        message: 'Nama, stok, atau harga satuan tidak valid.'
       });
       continue;
     }
@@ -187,7 +164,7 @@ async function importStockOpname({ items, handledBy }) {
       let cached = productCache.get(key);
       if (!cached) {
         const found = await findOrCreateStoreProduct(item, item.department);
-        cached = { ...found, coffeeSynced: false };
+        cached = found;
         if (cached.created) results.created_store += 1;
         if (!cached.product.is_active) {
           cached.product.is_active = true;
@@ -196,108 +173,21 @@ async function importStockOpname({ items, handledBy }) {
         productCache.set(key, cached);
       }
 
-      let ingredient = findCoffeeIngredient(ingredientCache, item, cached.product);
-      const storeUnitRecord = await Unit.findById(cached.product.unit_id)
-        .select('name')
-        .lean();
-      const storeUnit = storeUnitRecord?.name || '';
-      if (!storeUnit) throw new Error('Satuan produk Store belum diatur.');
-      if (!cached.coffeeSynced) {
-        let conversionFactor = 1;
-        const alreadyMapped = ingredient?.store_product_id === cached.product._id.toString();
-        const coffeeUnit = ingredient?.unit || storeUnit;
-        if (ingredient && !alreadyMapped) {
-          conversionFactor = getKnownUnitFactor(storeUnit, coffeeUnit);
-          if (conversionFactor === null) {
-            throw new Error(
-              `Belum ada konversi otomatis dari ${storeUnit} ke ${coffeeUnit}. Atur faktor konversi pada halaman Konversi Bahan Baku terlebih dahulu.`
-            );
-          }
-        }
-        if (ingredient && !alreadyMapped) {
-          await coffeeInventoryService.mapStoreProductToCoffeeIngredient({
-            store_product_id: cached.product._id.toString(),
-            amphitheater_product_id: ingredient.product_id,
-            source_unit: storeUnit,
-            conversion_factor: conversionFactor
-          });
-        } else if (!ingredient) {
-          const synced = await coffeeInventoryService.syncStoreProductToCoffeeIngredient({
-            store_product_id: cached.product._id.toString(),
-            sku: cached.product.sku,
-            name: cached.product.name,
-            category: getCoffeeCategory(item.category),
-            unit: storeUnit,
-            source_unit: storeUnit
-          });
-          if (synced?.created) results.synced_coffee += 1;
-          ingredient = {
-            ...synced,
-            unit: storeUnit,
-            store_product_id: cached.product._id.toString(),
-            store_unit_name: storeUnit,
-            store_inventory_unit: storeUnit,
-            store_unit_conversion_factor: 1
-          };
-          ingredientCache.push(ingredient);
-        } else if (alreadyMapped) {
-          conversionFactor = Number(ingredient.store_unit_conversion_factor);
-          if (!Number.isFinite(conversionFactor) || conversionFactor <= 0) {
-            throw new Error(`Faktor konversi untuk "${cached.product.name}" tidak valid.`);
-          }
-        } else {
-          ingredient = {
-            ...ingredient,
-            store_product_id: cached.product._id.toString(),
-            store_unit_name: storeUnit,
-            store_inventory_unit: coffeeUnit,
-            store_unit_conversion_factor: conversionFactor
-          };
-          const ingredientIndex = ingredientCache.findIndex((entry) =>
-            String(entry.product_id) === String(ingredient.product_id)
-          );
-          if (ingredientIndex >= 0) ingredientCache[ingredientIndex] = ingredient;
-        }
-        cached.coffeeSynced = true;
-      }
-
-      if (!ingredient?.product_id) {
-        throw new Error('Bahan belum muncul di Baraja Coffee setelah sinkronisasi.');
-      }
-
       if (actualStock !== null && actualStock !== undefined && actualStock !== '') {
-        const coffeeUnit = ingredient.unit || ingredient.store_inventory_unit || storeUnit;
-        const sourceUnit = item.unit || storeUnit;
-        const mappedSourceUnit = ingredient.store_unit_name || storeUnit;
-        const mappedFactor = Number(ingredient.store_unit_conversion_factor);
-        let stockConversionFactor = 1;
-        if (normalizeUnit(sourceUnit) !== normalizeUnit(coffeeUnit)) {
-          if (normalizeUnit(sourceUnit) === normalizeUnit(mappedSourceUnit) &&
-              Number.isFinite(mappedFactor) && mappedFactor > 0) {
-            stockConversionFactor = mappedFactor;
-          } else {
-            stockConversionFactor = getKnownUnitFactor(sourceUnit, coffeeUnit);
-            if (stockConversionFactor === null) {
-              const sourceToStoreFactor = getKnownUnitFactor(sourceUnit, mappedSourceUnit);
-              if (sourceToStoreFactor !== null &&
-                  Number.isFinite(mappedFactor) && mappedFactor > 0) {
-                stockConversionFactor = sourceToStoreFactor * mappedFactor;
-              }
-            }
-            if (stockConversionFactor === null) {
-              throw new Error(
-                `Satuan stock opname "${sourceUnit}" belum dapat dikonversi ke satuan stok Baraja Coffee "${coffeeUnit}".`
-              );
-            }
-          }
-        }
-        await coffeeInventoryService.adjustCoffeeIngredientStock(ingredient.product_id, {
-          warehouseId,
-          actualStock: Number(actualStock) * stockConversionFactor,
-          handledBy: handledBy || 'Baraja Store',
-          notes: `Stock opname import${item.sheet ? ` dari sheet ${item.sheet}` : ''}; ${sourceUnit} ke ${coffeeUnit} x ${stockConversionFactor}`
+        recordItems.push({
+          product_id: cached.product._id,
+          name: cached.product.name,
+          sku: cached.product.sku,
+          quantity: Number(actualStock),
+          unit: item.unit || '',
+          unit_price: item.unitPrice === null || item.unitPrice === undefined
+            ? undefined
+            : Number(item.unitPrice),
+          category: item.category || '',
+          department: item.department || null,
+          sheet: item.sheet || ''
         });
-        results.adjusted += 1;
+        sourceSheet = sourceSheet || item.sheet || '';
       }
     } catch (error) {
       results.errors.push({
@@ -307,6 +197,21 @@ async function importStockOpname({ items, handledBy }) {
         message: error.message || 'Gagal memproses bahan.'
       });
     }
+  }
+
+  if (recordItems.length) {
+    await StockOpnameRecord.findOneAndUpdate(
+      { week_start: start, week_end: end },
+      {
+        week_start: start,
+        week_end: end,
+        source_sheet: sourceSheet,
+        items: recordItems,
+        recorded_by: handledBy || 'Baraja Store'
+      },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    results.recorded = recordItems.length;
   }
 
   return results;
