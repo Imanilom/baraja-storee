@@ -341,31 +341,46 @@ export default function TransactionsPage() {
           'Total Dibayar (Rp)',
           'Sisa Hutang (Rp)',
           'Referensi Invoice',
-          'Catatan'
+          'Catatan',
+          'Nama Barang',
+          'Qty',
+          'Satuan',
+          'Harga Satuan (Rp)',
+          'Subtotal Barang (Rp)'
         ],
-        ...purchases.map((purchase) => {
+        ...purchases.flatMap((purchase) => {
           const paymentSource = purchase.payment_source ||
             (purchase.payment_method === 'transfer' ? 'bank' : 'cash');
-          return [
-            purchase.purchased_at ? new Date(purchase.purchased_at).toLocaleString('sv-SE') : '',
-            purchase.purchase_number || '',
-            purchase.supplier_id?.name || '',
-            purchase.payment_method === 'tempo'
-              ? 'Tempo / Hutang'
-              : purchase.payment_method === 'transfer' ? 'Transfer Bank' : 'Tunai',
-            purchase.payment_method === 'tempo'
-              ? debtStatusLabel(purchase.payment_status)
-              : 'Lunas',
-            paymentSource === 'bank'
-              ? 'Rekening Bank'
-              : 'Kas Tunai',
-            purchase.due_date ? new Date(purchase.due_date).toLocaleDateString('sv-SE') : '',
-            Number(purchase.total_actual) || 0,
-            Number(purchase.amount_paid) || 0,
-            Number(purchase.amount_remaining) || 0,
-            purchase.invoice_ref || '',
-            purchase.notes || ''
-          ];
+          const items = Array.isArray(purchase.items) && purchase.items.length > 0
+            ? purchase.items
+            : [null];
+          return items.map((item, index) => [
+              purchase.purchased_at ? new Date(purchase.purchased_at).toLocaleString('sv-SE') : '',
+              purchase.purchase_number || '',
+              purchase.supplier_id?.name || '',
+              purchase.payment_method === 'tempo'
+                ? 'Tempo / Hutang'
+                : purchase.payment_method === 'transfer' ? 'Transfer Bank' : 'Tunai',
+              purchase.payment_method === 'tempo'
+                ? debtStatusLabel(purchase.payment_status)
+                : 'Lunas',
+              paymentSource === 'bank'
+                ? 'Rekening Bank'
+                : 'Kas Tunai',
+              purchase.due_date ? new Date(purchase.due_date).toLocaleDateString('sv-SE') : '',
+              index === 0 ? Number(purchase.total_actual) || 0 : '',
+              index === 0 ? Number(purchase.amount_paid) || 0 : '',
+              index === 0 ? Number(purchase.amount_remaining) || 0 : '',
+              purchase.invoice_ref || '',
+              purchase.notes || '',
+              item?.product_name || item?.product_id?.name || '',
+              item ? Number(item.actual_qty) || 0 : '',
+              item?.unit_name || '',
+              item ? Number(item.actual_unit_price) || 0 : '',
+              item
+                ? Number(item.actual_subtotal) || (Number(item.actual_qty) || 0) * (Number(item.actual_unit_price) || 0)
+                : ''
+            ]);
         })
       ];
 
