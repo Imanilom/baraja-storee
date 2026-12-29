@@ -23,15 +23,6 @@ class InventoryController {
     }
   }
 
-  async createStandaloneStockItem(req, res, next) {
-    try {
-      const data = await standaloneStockService.createItem(req.body || {});
-      res.status(201).json({ success: true, data });
-    } catch (error) {
-      next(error);
-    }
-  }
-
   async updateStandaloneStockItem(req, res, next) {
     try {
       const data = await standaloneStockService.updateItem(req.params.id, req.body || {});
@@ -45,6 +36,18 @@ class InventoryController {
     try {
       const data = await standaloneStockService.listOpnames();
       res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportStandaloneStockReport(req, res, next) {
+    try {
+      const file = await standaloneStockService.generateStandaloneStockReport(req.body || {});
+      const date = String(req.body?.reportDate || new Date().toISOString().slice(0, 10));
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="laporan-stok-mandiri-${date}.xlsx"`);
+      res.send(file);
     } catch (error) {
       next(error);
     }

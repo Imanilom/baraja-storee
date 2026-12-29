@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const StandaloneStockOpnameItemSchema = new mongoose.Schema(
   {
-    item_id: { type: mongoose.Schema.Types.ObjectId, required: true },
+    product_id: { type: mongoose.Schema.Types.ObjectId, required: true },
     name: { type: String, required: true },
     sku: { type: String, default: '' },
     category: { type: String, default: 'Umum' },
@@ -24,5 +24,7 @@ const StandaloneStockOpnameSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+StandaloneStockOpnameSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model('StandaloneStockOpname', StandaloneStockOpnameSchema);

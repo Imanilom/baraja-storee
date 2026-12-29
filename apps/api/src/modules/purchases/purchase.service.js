@@ -10,6 +10,7 @@ const Product = require('../products/product.model');
 const ActivityLog = require('../audit/activity-log.model');
 const invoiceService = require('../invoices/invoice.service');
 const receivingService = require('../receiving/receiving.service');
+const standaloneStockService = require('../inventory/standalone-stock.service');
 const { buildDateRangeFilter } = require('../../utils/date-range');
 const {
   PURCHASE_STATUS,
@@ -233,6 +234,7 @@ class PurchaseService {
 
     let purchase;
     try {
+      await standaloneStockService.ensurePurchaseTrackingStarted();
       purchase = await Purchase.create({
         _id: purchaseId,
         purchase_number: purchaseNumber,

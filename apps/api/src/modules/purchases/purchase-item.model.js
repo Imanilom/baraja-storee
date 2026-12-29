@@ -44,4 +44,6 @@ const PurchaseItemSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+PurchaseItemSchema.index({ product_id: 1, purchase_id: 1 });
+
 module.exports = mongoose.model('PurchaseItem', PurchaseItemSchema);
