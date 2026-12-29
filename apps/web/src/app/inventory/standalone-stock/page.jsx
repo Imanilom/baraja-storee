@@ -22,6 +22,9 @@ export default function StandaloneStockPage() {
   const [reportPic, setReportPic] = useState(() => getStoredUser()?.name || '');
   const [opnameNote, setOpnameNote] = useState('');
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [stockFilter, setStockFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('name');
   const [loading, setLoading] = useState(true);
   const [canManage, setCanManage] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -73,14 +76,37 @@ export default function StandaloneStockPage() {
     return () => { active = false; };
   }, []);
 
+  const categories = useMemo(() => [...new Set(
+    items.map((item) => item.category || 'Umum')
+  )].sort((left, right) => left.localeCompare(right, 'id-ID')), [items]);
   const filteredItems = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase('id-ID');
-    if (!keyword) return items;
-    return items.filter((item) =>
-      `${item.name} ${item.sku || ''} ${item.category || ''}`
-        .toLocaleLowerCase('id-ID').includes(keyword)
-    );
-  }, [items, search]);
+    const filtered = items.filter((item) => {
+      const currentStock = Number(item.current_stock) || 0;
+      const minimumStock = Number(item.minimum_stock) || 0;
+      const isLow = minimumStock > 0 && currentStock <= minimumStock;
+      const matchesSearch = !keyword ||
+        `${item.name} ${item.sku || ''} ${item.category || ''}`
+          .toLocaleLowerCase('id-ID').includes(keyword);
+      const matchesCategory = categoryFilter === 'all' ||
+        (item.category || 'Umum') === categoryFilter;
+      const matchesStock = stockFilter === 'all' ||
+        (stockFilter === 'low' && isLow) ||
+        (stockFilter === 'in_stock' && currentStock > 0) ||
+        (stockFilter === 'out_of_stock' && currentStock === 0);
+      return matchesSearch && matchesCategory && matchesStock;
+    });
+
+    return filtered.sort((left, right) => {
+      if (sortBy === 'category') {
+        return (left.category || 'Umum').localeCompare(right.category || 'Umum', 'id-ID') ||
+          left.name.localeCompare(right.name, 'id-ID');
+      }
+      if (sortBy === 'stock_high') return Number(right.current_stock) - Number(left.current_stock);
+      if (sortBy === 'stock_low') return Number(left.current_stock) - Number(right.current_stock);
+      return left.name.localeCompare(right.name, 'id-ID');
+    });
+  }, [items, search, categoryFilter, stockFilter, sortBy]);
   const lowStockCount = items.filter((item) =>
     Number(item.minimum_stock) > 0 &&
     Number(item.current_stock) <= Number(item.minimum_stock)
@@ -230,21 +256,65 @@ export default function StandaloneStockPage() {
         </section>
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 p-4">
+          <div className="space-y-3 border-b border-slate-100 p-4">
             <div>
               <h2 className="font-bold text-slate-900">Barang dari master bahan</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Saldo dimulai dari transaksi sejak stok mandiri aktif; setelah opname, saldo mengikuti hitungan terakhir dan pembelian sesudahnya. Barang master baru otomatis muncul di sini.
               </p>
             </div>
-            <input
-              type="search"
-              aria-label="Cari barang master"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari nama, SKU, kategori"
-              className="w-full rounded-lg border border-slate-200 p-2 text-sm sm:w-64"
-            />
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <input
+                type="search"
+                aria-label="Cari barang master"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Cari nama atau SKU"
+                className="rounded-lg border border-slate-200 p-2 text-sm"
+              />
+              <label className="text-xs font-semibold text-slate-600">
+                Kategori
+                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-normal text-slate-800">
+                  <option value="all">Semua kategori</option>
+                  {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Kondisi stok
+                <select value={stockFilter} onChange={(event) => setStockFilter(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-normal text-slate-800">
+                  <option value="all">Semua kondisi</option>
+                  <option value="low">Perlu restock</option>
+                  <option value="in_stock">Ada stok</option>
+                  <option value="out_of_stock">Stok kosong</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Urutkan
+                <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-normal text-slate-800">
+                  <option value="name">Nama A–Z</option>
+                  <option value="category">Kategori</option>
+                  <option value="stock_high">Stok tertinggi</option>
+                  <option value="stock_low">Stok terendah</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
+              <span>Menampilkan {filteredItems.length} dari {items.length} barang</span>
+              {(search || categoryFilter !== 'all' || stockFilter !== 'all' || sortBy !== 'name') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setCategoryFilter('all');
+                    setStockFilter('all');
+                    setSortBy('name');
+                  }}
+                  className="font-semibold text-emerald-700 hover:text-emerald-800"
+                >
+                  Atur ulang filter
+                </button>
+              )}
+            </div>
           </div>
           {loading ? <p className="p-4 text-sm text-slate-500">Memuat barang master…</p> : (
             <div className="overflow-x-auto">
@@ -284,7 +354,7 @@ export default function StandaloneStockPage() {
             <ClipboardCheck className="h-5 w-5 text-emerald-700" />
             <div>
               <h2 className="font-bold text-slate-900">Stock opname</h2>
-              <p className="mt-1 text-xs text-slate-500">Masukkan hitungan fisik untuk semua barang master aktif. Saldo mandiri akan disesuaikan dengan jumlah ini.</p>
+              <p className="mt-1 text-xs text-slate-500">Masukkan hitungan fisik untuk semua barang master aktif. Filter daftar di atas tidak mengubah daftar stock opname.</p>
             </div>
           </div>
           <div className="flex flex-wrap items-end gap-3">
