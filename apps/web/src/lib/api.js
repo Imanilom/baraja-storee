@@ -167,6 +167,23 @@ export const api = {
   getWasteRecords: (params = '') => fetchApi(`/waste${params}`),
   getDailyInventoryReconciliation: (params) =>
     fetchApi(`/inventory/daily?${params}`),
+  getStandaloneStockItems: () => fetchApi('/inventory/standalone-stock'),
+  createStandaloneStockItem: (data) =>
+    fetchApi('/inventory/standalone-stock', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  updateStandaloneStockItem: (id, data) =>
+    fetchApi(`/inventory/standalone-stock/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  getStandaloneStockOpnames: () => fetchApi('/inventory/standalone-stock/opnames'),
+  recordStandaloneStockOpname: (data) =>
+    fetchApi('/inventory/standalone-stock/opname', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   importStockOpname: (data) =>
     fetchApi('/inventory/stock-opname/import', {
       method: 'POST',

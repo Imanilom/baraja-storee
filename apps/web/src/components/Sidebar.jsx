@@ -22,6 +22,7 @@ import {
   ChevronLeft,
   Landmark,
   ClipboardCheck,
+  PackagePlus,
   BookOpen,
   Clock3,
   FileBarChart,
@@ -88,6 +89,12 @@ const navigation = [
     href: '/prep-stock',
     icon: QrCode,
     roles: ['admin', 'management']
+  },
+  {
+    name: 'Stok Mandiri & Stock Opname',
+    href: '/inventory/standalone-stock',
+    icon: PackagePlus,
+    roles: ['admin', 'management', 'purchasing', 'accounting', 'leader', 'receiver', 'staff']
   },
   {
     name: 'Stock Opname',

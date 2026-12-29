@@ -6,6 +6,30 @@ const inventoryController = require('./inventory.controller');
 const { ROLES } = require('@purchasing/constants');
 
 router.use(authenticate);
+const inventoryRoles = [
+  ROLES.ADMIN,
+  ROLES.MANAGEMENT,
+  ROLES.PURCHASING,
+  ROLES.ACCOUNTING,
+  ROLES.LEADER,
+  ROLES.RECEIVER,
+  ROLES.STAFF
+];
+const stockManagementRoles = [
+  ROLES.ADMIN,
+  ROLES.MANAGEMENT,
+  ROLES.PURCHASING,
+  ROLES.ACCOUNTING,
+  ROLES.LEADER,
+  ROLES.RECEIVER
+];
+
+router.get('/standalone-stock', authorize(...inventoryRoles), inventoryController.listStandaloneStock);
+router.post('/standalone-stock', authorize(...stockManagementRoles), inventoryController.createStandaloneStockItem);
+router.put('/standalone-stock/:id', authorize(...stockManagementRoles), inventoryController.updateStandaloneStockItem);
+router.get('/standalone-stock/opnames', authorize(...inventoryRoles), inventoryController.listStandaloneStockOpnames);
+router.post('/standalone-stock/opname', authorize(...stockManagementRoles), inventoryController.recordStandaloneStockOpname);
+
 router.get(
   '/daily',
   authorize(

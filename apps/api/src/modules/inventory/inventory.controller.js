@@ -2,12 +2,61 @@ const inventoryService = require('./inventory.service');
 const stockOpnameService = require('./stock-opname.service');
 const stockVarianceService = require('./stock-variance.service');
 const stockVariancePdfService = require('./stock-variance-pdf.service');
+const standaloneStockService = require('./standalone-stock.service');
 
 class InventoryController {
   async getDailyReconciliation(req, res, next) {
     try {
       const data = await inventoryService.getDailyReconciliation(req.query);
       res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async listStandaloneStock(req, res, next) {
+    try {
+      const data = await standaloneStockService.listItems();
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async createStandaloneStockItem(req, res, next) {
+    try {
+      const data = await standaloneStockService.createItem(req.body || {});
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateStandaloneStockItem(req, res, next) {
+    try {
+      const data = await standaloneStockService.updateItem(req.params.id, req.body || {});
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async listStandaloneStockOpnames(req, res, next) {
+    try {
+      const data = await standaloneStockService.listOpnames();
+      res.status(200).json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async recordStandaloneStockOpname(req, res, next) {
+    try {
+      const data = await standaloneStockService.recordOpname({
+        ...(req.body || {}),
+        recordedBy: req.user?.email || req.user?.name || 'Pengguna'
+      });
+      res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);
     }

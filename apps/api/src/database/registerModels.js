@@ -7,6 +7,8 @@ require('../modules/users/user.model');
 require('../modules/products/unit.model');
 require('../modules/products/category.model');
 require('../modules/products/product.model');
+require('../modules/inventory/standalone-stock-item.model');
+require('../modules/inventory/standalone-stock-opname.model');
 require('../modules/suppliers/supplier.model');
 require('../modules/marketlists/marketlist.model');
 require('../modules/marketlists/marketlist-item.model');
