@@ -22,6 +22,11 @@ const WasteSchema = new mongoose.Schema(
       ref: 'GoodsReceipt',
       default: null
     },
+    goods_receipt_item_id: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'GoodsReceiptItem',
+      default: null
+    },
     location_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Location',
@@ -61,6 +66,13 @@ WasteSchema.index({ wasted_at: -1 });
 WasteSchema.index({ product_id: 1, wasted_at: -1 });
 WasteSchema.index({ marketlist_id: 1, wasted_at: -1 });
 WasteSchema.index({ goods_receipt_id: 1, marketlist_item_id: 1 });
+WasteSchema.index(
+  { goods_receipt_item_id: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { integration_status: 'included_in_receipt' }
+  }
+);
 WasteSchema.index({ integration_status: 1, wasted_at: -1 });
 
 module.exports = mongoose.model('Waste', WasteSchema);

@@ -422,14 +422,14 @@ export default function WastePage() {
                   <thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3">Tanggal / Produk / PO</th><th className="px-4 py-3">Jumlah</th><th className="px-4 py-3">Harga beli/unit</th><th className="px-4 py-3">Nilai</th><th className="px-4 py-3">Alasan</th><th className="px-4 py-3">Sinkronisasi Coffee</th></tr></thead>
                   <tbody className="divide-y divide-slate-100">
                     {records.map((record) => <tr key={record._id}>
-                      <td className="px-4 py-3 font-semibold text-slate-800">{record.product_name}<div className="text-[10px] font-normal text-slate-500">{formatDate(record.wasted_at)} · {record.marketlist_id?.marketlist_number || 'Tanpa Marketlist'}</div></td>
+                      <td className="px-4 py-3 font-semibold text-slate-800">{record.product_name}<div className="text-[10px] font-normal text-slate-500">{formatDate(record.wasted_at)} · {record.marketlist_id?.marketlist_number || 'Tanpa Marketlist'}{record.goods_receipt_id?.receipt_number && ` · ${record.goods_receipt_id.receipt_number}`}</div></td>
                       <td className="px-4 py-3 text-slate-600">{record.quantity} {record.unit_name}</td>
                       <td className="px-4 py-3 text-slate-600">{money(record.unit_purchase_price)}</td>
                       <td className="px-4 py-3 font-bold text-rose-700">{money(record.total_cost)}</td>
                       <td className="px-4 py-3 text-slate-600">{record.reason}</td>
                       <td className="px-4 py-3">
                         <span className={record.integration_status === 'synced' ? 'font-semibold text-emerald-700' : record.integration_status === 'sync_failed' ? 'font-semibold text-rose-700' : 'font-semibold text-amber-700'}>
-                          {record.integration_status === 'synced' ? 'Tersinkron' : record.integration_status === 'sync_failed' ? 'Gagal' : record.integration_status === 'sync_pending' || record.integration_status === 'receipt_sync_pending' ? 'Menunggu' : record.integration_status === 'included_in_receipt' ? 'Di receipt' : 'Belum disinkronkan'}
+                          {record.integration_status === 'synced' ? 'Tersinkron' : record.integration_status === 'sync_failed' ? 'Gagal' : record.integration_status === 'sync_pending' || record.integration_status === 'receipt_sync_pending' ? 'Menunggu' : record.integration_status === 'included_in_receipt' ? 'Tercatat di penerimaan' : 'Belum disinkronkan'}
                         </span>
                         {record.integration_error && <div className="mt-1 max-w-48 text-[10px] text-rose-600">{record.integration_error}</div>}
                         {record.location_id?.name && <div className="text-[10px] text-slate-500">{record.location_id.name}</div>}

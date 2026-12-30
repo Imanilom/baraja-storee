@@ -60,6 +60,34 @@ export async function fetchApi(endpoint, options = {}) {
   return json;
 }
 
+async function uploadAuthenticatedFile(endpoint, file) {
+  const token = getStoredToken();
+  const formData = new FormData();
+  formData.append('photo', file);
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(json?.message || json?.error || `Request failed with status ${response.status}`);
+  }
+  return json;
+}
+
+async function fetchAuthenticatedBlob(endpoint) {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.message || error?.error || `Request failed with status ${response.status}`);
+  }
+  return response.blob();
+}
+
 export async function downloadCashFlowPdf(payload, filename = 'laporan-arus-kas.pdf') {
   const token = getStoredToken();
   const response = await fetch(`${API_BASE}/cash-flow/export/pdf`, {
@@ -327,6 +355,29 @@ export const api = {
 
   // Receiving (Surat Jalan Digital)
   getReceiptsByMarketlist: (marketlistId) => fetchApi(`/marketlists/${marketlistId}/receipts`),
+  uploadReceiptPhoto: (marketlistId, file) =>
+    uploadAuthenticatedFile(`/marketlists/${marketlistId}/receipts/photos`, file),
+  getReceiptPhoto: (url) => {
+    if (!/^\/receipts\/photos\/[a-f\d]{24}\/[a-f\d-]{36}\.(jpg|png|webp)$/i.test(url)) {
+      throw new Error('URL foto penerimaan tidak valid.');
+    }
+    return fetchAuthenticatedBlob(url);
+  },
+  deleteReceiptPhoto: (marketlistId, url) => {
+    const prefix = `/receipts/photos/${marketlistId}/`;
+    if (!url.startsWith(prefix)) {
+      throw new Error('Foto tidak terkait dengan Marketlist ini.');
+    }
+    const filename = url.slice(prefix.length);
+    return fetchApi(`/marketlists/${marketlistId}/receipts/photos/${encodeURIComponent(filename)}`, {
+      method: 'DELETE'
+    });
+  },
+  createReceipt: (marketlistId, data) =>
+    fetchApi(`/marketlists/${marketlistId}/receipts`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   updateReceipt: (receiptId, data) =>
     fetchApi(`/receipts/${receiptId}`, {
       method: 'PATCH',

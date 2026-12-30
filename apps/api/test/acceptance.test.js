@@ -10,6 +10,7 @@ const Supplier = require('../src/modules/suppliers/supplier.model');
 const Marketlist = require('../src/modules/marketlists/marketlist.model');
 const MarketlistItem = require('../src/modules/marketlists/marketlist-item.model');
 const MarketlistNote = require('../src/modules/notes/marketlist-note.model');
+const GoodsReceiptItem = require('../src/modules/receiving/goods-receipt-item.model');
 const Invoice = require('../src/modules/invoices/invoice.model');
 const Purchase = require('../src/modules/purchases/purchase.model');
 const PurchaseItem = require('../src/modules/purchases/purchase-item.model');
@@ -159,6 +160,8 @@ async function runTests() {
 
   // 3. Kondisi barang shortage dan overage dari Flutter diterima schema API
   const receiptValidation = createGoodsReceiptSchema.safeParse({
+    general_condition: 'Kemasan diterima dalam kondisi baik',
+    received_at: '2025-02-03T10:30:00.000Z',
     items: [
       {
         marketlist_item_id: mlCreated.items[0]._id.toString(),
@@ -241,9 +244,11 @@ async function runTests() {
   const mlItemBeras = mlCreated.items.find(i => i.product_id._id.toString() === productBeras._id.toString());
   const mlItemAyam = mlCreated.items.find(i => i.product_id._id.toString() === productAyam._id.toString());
 
+  const receivedAt = new Date('2025-02-03T10:30:00.000Z');
   const receipt1 = await receivingService.createReceipt(mlCreated._id, {
     supplier_id: supplierA._id,
     general_condition: 'Kondisi kemasan beras baik',
+    received_at: receivedAt.toISOString(),
     items: [
       {
         marketlist_item_id: mlItemBeras._id,
@@ -255,7 +260,13 @@ async function runTests() {
       }
     ]
   }, receiverUser);
-  assert(receipt1.items[0].accepted_qty === 100 && receipt1.items[0].status === 'complete', 'Receiver dapat memeriksa barang dan menginput kuantitas aktual.');
+  assert(
+    receipt1.items[0].accepted_qty === 100 &&
+      receipt1.items[0].status === 'complete' &&
+      receipt1.general_condition === 'Kondisi kemasan beras baik' &&
+      receipt1.received_at.getTime() === receivedAt.getTime(),
+    'Penerimaan menyimpan kuantitas, keterangan, dan waktu barang diterima.'
+  );
 
   // 11. Satu Marketlist dapat memiliki beberapa penerimaan bertahap
   const receipt2 = await receivingService.createReceipt(mlCreated._id, {
@@ -291,7 +302,20 @@ async function runTests() {
       }
     ]
   }, receiverUser);
-  assert(receipt3.items[0].rejected_qty === 2 && receipt3.items[0].condition === 'damaged', 'Sistem dapat mendeteksi barang kurang, lebih, dan rusak.');
+  const rejectedReceiptWaste = await Waste.findOne({
+    goods_receipt_id: receipt3._id,
+    goods_receipt_item_id: receipt3.items[0]._id
+  });
+  const rejectedWasteHistory = await wasteService.listWaste();
+  assert(
+    receipt3.items[0].rejected_qty === 2 &&
+      receipt3.items[0].condition === 'damaged' &&
+      rejectedReceiptWaste?.quantity === 2 &&
+      rejectedReceiptWaste.integration_status === 'included_in_receipt' &&
+      rejectedWasteHistory.some((waste) => waste._id.equals(rejectedReceiptWaste._id)) &&
+      (await GoodsReceiptItem.findById(receipt3.items[0]._id)).receiving_waste_qty === 0,
+    'Barang tidak layak otomatis tercatat di riwayat waste dan tidak mengurangi penerimaan layak dua kali.'
+  );
 
   // 13. Invoice hanya memasukkan kuantitas diterima baik
   const legacyInvoiceVersion = (await Marketlist.findById(mlCreated._id)).approved_version;
@@ -394,6 +418,8 @@ async function runTests() {
 
   // 19. Penerimaan dapat dikoreksi dan progres Marketlist dihitung ulang
   const receiptUpdate = updateGoodsReceiptSchema.safeParse({
+    general_condition: 'Catatan penerimaan diperbarui',
+    received_at: '2025-02-04T10:30:00.000Z',
     items: [{
       marketlist_item_id: mlItemBeras._id.toString(),
       received_qty: 0,
@@ -407,8 +433,10 @@ async function runTests() {
   const correctedMarketlist = await Marketlist.findById(mlCreated._id);
   assert(
     correctedReceipt.items[0].accepted_qty === 0 &&
+      correctedReceipt.general_condition === 'Catatan penerimaan diperbarui' &&
+      correctedReceipt.received_at.toISOString() === '2025-02-04T10:30:00.000Z' &&
       correctedMarketlist.status === MARKETLIST_STATUS.PARTIALLY_RECEIVED,
-    'Koreksi penerimaan tersimpan dan status Marketlist dihitung ulang.'
+    'Koreksi penerimaan menyimpan kuantitas, keterangan, waktu, dan menghitung ulang status Marketlist.'
   );
   await receivingService.updateReceipt(receipt1._id, {
     items: [{

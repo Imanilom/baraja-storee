@@ -23,6 +23,36 @@ class ReceivingController {
     }
   }
 
+  async uploadPhoto(req, res) {
+    try {
+      const photo = await receivingService.uploadReceiptPhoto(req.params.marketlistId, req.file);
+      return sendSuccess(res, 'Receipt photo uploaded', photo, 201);
+    } catch (error) {
+      return sendError(res, 'Failed to upload receipt photo', error.message, error.statusCode || 500);
+    }
+  }
+
+  async getPhoto(req, res) {
+    try {
+      const photo = await receivingService.getReceiptPhoto(req.params.marketlistId, req.params.filename);
+      res.set('Content-Type', photo.mimeType);
+      res.set('X-Content-Type-Options', 'nosniff');
+      res.set('Cache-Control', 'private, max-age=3600');
+      return res.send(photo.buffer);
+    } catch (error) {
+      return sendError(res, 'Failed to retrieve receipt photo', error.message, error.statusCode || 500);
+    }
+  }
+
+  async deletePhoto(req, res) {
+    try {
+      await receivingService.deleteReceiptPhoto(req.params.marketlistId, req.params.filename);
+      return sendSuccess(res, 'Receipt photo deleted');
+    } catch (error) {
+      return sendError(res, 'Failed to delete receipt photo', error.message, error.statusCode || 500);
+    }
+  }
+
   async create(req, res) {
     try {
       const receipt = await receivingService.createReceipt(req.params.marketlistId, req.body, req.user);

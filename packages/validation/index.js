@@ -105,15 +105,17 @@ const createGoodsReceiptSchema = z.object({
   supplier_id: zObjectId.optional().nullable().or(z.literal('')),
   client_request_id: z.string().optional(),
   general_condition: z.string().optional(),
+  received_at: z.string().datetime({ offset: true }).or(z.date()).optional(),
   attachments: z.array(z.object({
     url: z.string(),
     type: z.string().optional()
-  })).optional().default([]),
+  })).max(5).optional().default([]),
   items: z.array(goodsReceiptItemInputSchema).min(1, 'Must include at least one receiving item')
 });
 
 const updateGoodsReceiptSchema = z.object({
   general_condition: z.string().optional(),
+  received_at: z.string().datetime({ offset: true }).or(z.date()).optional(),
   items: z.array(goodsReceiptItemInputSchema).min(1, 'Must include at least one receiving item')
 });
 

@@ -21,6 +21,8 @@ services:
       BARAJA_STORE_OAUTH_TOKEN_SECRET: j9lUz73prZX9bq0L3qNBIojiM/RtR15jkw7ImWMU/Jc=
     ports:
       - "127.0.0.1:5000:5000"
+    volumes:
+      - receipt_uploads:/app/apps/api/uploads
     networks:
       - baraja_net
 
@@ -46,4 +48,7 @@ services:
 networks:
   baraja_net:
     driver: bridge
+
+volumes:
+  receipt_uploads:
 

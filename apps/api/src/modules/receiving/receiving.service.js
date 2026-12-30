@@ -4,9 +4,13 @@ const Marketlist = require('../marketlists/marketlist.model');
 const MarketlistItem = require('../marketlists/marketlist-item.model');
 const Purchase = require('../purchases/purchase.model');
 const PurchaseItem = require('../purchases/purchase-item.model');
+const ProductPrice = require('../prices/product-price.model');
+const Waste = require('../waste/waste.model');
 const auditService = require('../audit/audit.service');
 const integrationService = require('../integrations/integration.service');
+const receiptPhotoStorage = require('./receipt-photo.storage');
 const { generateGoodsReceiptNumber } = require('../../utils/number-generator');
+const mongoose = require('mongoose');
 const { MARKETLIST_STATUS, GOODS_RECEIPT_STATUS, RECEIVING_STATUS, PURCHASE_STATUS } = require('@purchasing/constants');
 
 const getItemReceivingStatus = (accepted, rejected, requested, isChecked) => {
@@ -19,6 +23,59 @@ const getItemReceivingStatus = (accepted, rejected, requested, isChecked) => {
 };
 
 class ReceivingService {
+  async uploadReceiptPhoto(marketlistId, file) {
+    if (!mongoose.Types.ObjectId.isValid(marketlistId)) {
+      const error = new Error('Marketlist tidak valid.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const marketlist = await Marketlist.findById(marketlistId).select('_id status');
+    if (!marketlist) {
+      const error = new Error('Marketlist tidak ditemukan.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const receivableStatuses = [
+      MARKETLIST_STATUS.APPROVED,
+      MARKETLIST_STATUS.PARTIAL_REJECTION,
+      MARKETLIST_STATUS.IN_PROGRESS,
+      MARKETLIST_STATUS.PARTIALLY_RECEIVED
+    ];
+    if (!receivableStatuses.includes(marketlist.status)) {
+      const error = new Error('Marketlist ini tidak dapat menerima bukti foto.');
+      error.statusCode = 409;
+      throw error;
+    }
+
+    return receiptPhotoStorage.savePhoto(marketlist._id.toString(), file);
+  }
+
+  async getReceiptPhoto(marketlistId, filename) {
+    return receiptPhotoStorage.readPhoto(marketlistId, filename);
+  }
+
+  async deleteReceiptPhoto(marketlistId, filename) {
+    if (!mongoose.Types.ObjectId.isValid(marketlistId)) {
+      const error = new Error('Marketlist tidak valid.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const normalizedMarketlistId = marketlistId.toLowerCase();
+    const normalizedFilename = filename.toLowerCase();
+    const url = `/receipts/photos/${normalizedMarketlistId}/${normalizedFilename}`;
+    const attachedReceipt = await GoodsReceipt.exists({
+      marketlist_id: normalizedMarketlistId,
+      'attachments.url': url
+    });
+    if (attachedReceipt) {
+      const error = new Error('Foto yang sudah terlampir pada penerimaan tidak dapat dihapus.');
+      error.statusCode = 409;
+      throw error;
+    }
+    await receiptPhotoStorage.deletePhoto(normalizedMarketlistId, normalizedFilename);
+  }
+
   async getExpectedQuantityMap(marketlist, marketlistItems) {
     if (!marketlist.purchase_tracking_started) {
       return new Map(marketlistItems.map((item) => [item._id.toString(), item.requested_qty]));
@@ -93,11 +150,144 @@ class ReceivingService {
     };
   }
 
+  async syncRejectedReceiptWaste(receipt, receiptItems, user) {
+    const itemsWithRejections = receiptItems.filter((item) => Number(item.rejected_qty) > 0);
+    const receiptItemIds = receiptItems.map((item) => item._id);
+    if (receiptItemIds.length === 0) return;
+
+    const existingWaste = await Waste.find({
+      goods_receipt_item_id: { $in: receiptItemIds },
+      integration_status: 'included_in_receipt'
+    }).lean();
+    const existingWasteByReceiptItem = new Map(
+      existingWaste.map((waste) => [waste.goods_receipt_item_id.toString(), waste])
+    );
+
+    if (itemsWithRejections.length === 0) {
+      if (existingWaste.length) {
+        await Waste.deleteMany({ _id: { $in: existingWaste.map((waste) => waste._id) } });
+      }
+      return;
+    }
+
+    const marketlistItemIds = [...new Set(itemsWithRejections.map((item) => item.marketlist_item_id.toString()))];
+    const [marketlistItems, verifiedPurchases] = await Promise.all([
+      MarketlistItem.find({ _id: { $in: marketlistItemIds } })
+        .populate({
+          path: 'product_id',
+          select: 'name last_purchase_price unit_id',
+          populate: { path: 'unit_id', select: 'name abbreviation' }
+        })
+        .lean(),
+      Purchase.find({ marketlist_id: receipt.marketlist_id, status: PURCHASE_STATUS.VERIFIED })
+        .select('_id')
+    ]);
+    const purchaseItems = verifiedPurchases.length
+      ? await PurchaseItem.find({
+          purchase_id: { $in: verifiedPurchases.map((purchase) => purchase._id) },
+          marketlist_item_id: { $in: marketlistItemIds }
+        })
+        .populate('purchase_id', 'supplier_id')
+        .sort({ createdAt: -1 })
+        .lean()
+      : [];
+    const productIds = marketlistItems
+      .map((item) => item.product_id?._id)
+      .filter(Boolean);
+    const latestPrices = productIds.length
+      ? await ProductPrice.find({ product_id: { $in: productIds }, source: 'purchase' })
+        .sort({ recorded_at: -1 })
+        .select('product_id price')
+        .lean()
+      : [];
+    const latestPriceByProduct = new Map();
+    latestPrices.forEach((price) => {
+      const productId = price.product_id.toString();
+      if (!latestPriceByProduct.has(productId)) {
+        latestPriceByProduct.set(productId, price.price);
+      }
+    });
+    const marketlistItemById = new Map(
+      marketlistItems.map((item) => [item._id.toString(), item])
+    );
+
+    for (const receiptItem of receiptItems) {
+      const receiptItemId = receiptItem._id.toString();
+      const rejectedQty = Number(receiptItem.rejected_qty) || 0;
+      if (rejectedQty <= 0) {
+        const existing = existingWasteByReceiptItem.get(receiptItemId);
+        if (existing) await Waste.deleteOne({ _id: existing._id });
+        continue;
+      }
+
+      const marketlistItem = marketlistItemById.get(receiptItem.marketlist_item_id.toString());
+      if (!marketlistItem?.product_id) {
+        throw new Error(`Product for rejected receipt item ${receiptItemId} was not found`);
+      }
+      const product = marketlistItem.product_id;
+      const preferredSupplierId = (
+        receipt.supplier_id || marketlistItem.supplier_id
+      )?.toString();
+      const linkedPurchaseItems = purchaseItems.filter(
+        (item) => item.marketlist_item_id.toString() === marketlistItem._id.toString()
+      );
+      const purchaseItem = linkedPurchaseItems.find(
+        (item) => !preferredSupplierId ||
+          item.purchase_id?.supplier_id?.toString() === preferredSupplierId
+      ) || linkedPurchaseItems[0];
+      const unitPrice = Number(
+        purchaseItem?.actual_unit_price ||
+        latestPriceByProduct.get(product._id.toString()) ||
+        product.last_purchase_price ||
+        marketlistItem.unit_price ||
+        0
+      );
+      const unitName = purchaseItem?.unit_name ||
+        product.unit_id?.abbreviation ||
+        product.unit_id?.name ||
+        marketlistItem.product_snapshot?.unit_name ||
+        '';
+      const notes = [receipt.general_condition, receiptItem.item_note]
+        .filter((note) => typeof note === 'string' && note.trim())
+        .join(' · ')
+        .slice(0, 1000);
+
+      await Waste.findOneAndUpdate(
+        {
+          goods_receipt_item_id: receiptItem._id,
+          integration_status: 'included_in_receipt'
+        },
+        {
+          $set: {
+            product_id: product._id,
+            marketlist_id: receipt.marketlist_id,
+            marketlist_item_id: marketlistItem._id,
+            goods_receipt_id: receipt._id,
+            product_name: product.name || marketlistItem.product_snapshot?.name || 'Barang',
+            unit_name: unitName,
+            quantity: rejectedQty,
+            unit_purchase_price: unitPrice,
+            total_cost: rejectedQty * unitPrice,
+            stage: 'received',
+            reason: 'Barang tidak layak saat penerimaan',
+            notes,
+            wasted_at: receipt.received_at,
+            integration_status: 'included_in_receipt'
+          },
+          $setOnInsert: { recorded_by: user._id }
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+    }
+  }
+
   async createReceipt(marketlistId, data, user) {
     // 1. Check idempotency for offline synchronization
     if (data.client_request_id) {
       const existing = await GoodsReceipt.findOne({ client_request_id: data.client_request_id });
       if (existing) {
+        const existingItems = await GoodsReceiptItem.find({ receipt_id: existing._id });
+        await this.syncRejectedReceiptWaste(existing, existingItems, user);
         await integrationService.enqueueGoodsReceiptSync(existing._id);
         return this.getReceiptById(existing._id);
       }
@@ -136,15 +326,14 @@ class ReceivingService {
       received_by: user._id,
       supplier_id: data.supplier_id || null,
       general_condition: data.general_condition,
+      received_at: data.received_at ? new Date(data.received_at) : undefined,
       attachments: (data.attachments && data.attachments.length > 0)
         ? data.attachments
         : (data.photos ? data.photos.map(p => (typeof p === 'string' ? { url: p, type: 'photo' } : p)) : []),
       status: GOODS_RECEIPT_STATUS.SUBMITTED
     });
 
-    await receipt.save();
-
-    // 4. Process items
+    // 4. Validate and prepare items before persisting the receipt.
     const preparedItems = [];
     for (const itemInput of data.items) {
       const mlItem = mlItemMap.get(itemInput.marketlist_item_id.toString());
@@ -152,9 +341,18 @@ class ReceivingService {
         throw new Error(`Item ${itemInput.marketlist_item_id} does not belong to this Marketlist.`);
       }
 
-      const received = itemInput.received_qty;
-      const accepted = itemInput.accepted_qty !== undefined ? itemInput.accepted_qty : received;
-      const rejected = itemInput.rejected_qty !== undefined ? itemInput.rejected_qty : Math.max(0, received - accepted);
+      const received = Number(itemInput.received_qty);
+      const accepted = itemInput.accepted_qty !== undefined ? Number(itemInput.accepted_qty) : received;
+      const rejected = itemInput.rejected_qty !== undefined
+        ? Number(itemInput.rejected_qty)
+        : Math.max(0, received - accepted);
+      if (![received, accepted, rejected].every(Number.isFinite) ||
+          [received, accepted, rejected].some((quantity) => quantity < 0)) {
+        throw new Error('Receipt quantities must be finite, non-negative numbers');
+      }
+      if (accepted + rejected > received + 1e-9) {
+        throw new Error('Accepted and rejected quantities cannot exceed received quantity');
+      }
       const expectedQty = expectedQuantityMap.get(mlItem._id.toString()) || 0;
 
       // Determine item receiving status
@@ -180,7 +378,9 @@ class ReceivingService {
       });
     }
 
-    await GoodsReceiptItem.insertMany(preparedItems);
+    await receipt.save();
+    const createdReceiptItems = await GoodsReceiptItem.insertMany(preparedItems);
+    await this.syncRejectedReceiptWaste(receipt, createdReceiptItems, user);
 
     // 5. Update overall Marketlist status based on cumulative receiving
     await this.recalculateMarketlistProgress(marketlistId);
@@ -309,12 +509,19 @@ class ReceivingService {
     await GoodsReceiptItem.bulkWrite(updates);
     if (data.general_condition !== undefined) {
       receipt.general_condition = data.general_condition;
+    }
+    if (data.received_at !== undefined) {
+      receipt.received_at = new Date(data.received_at);
+    }
+    if (data.general_condition !== undefined || data.received_at !== undefined) {
       await receipt.save();
     }
 
     const updatedItems = existingItems.filter((item) => seenIds.has(item._id.toString()));
     const updatedItemIds = updatedItems.map((item) => item._id);
     const persistedItems = await GoodsReceiptItem.find({ _id: { $in: updatedItemIds } });
+    const receiptItems = await GoodsReceiptItem.find({ receipt_id: receipt._id });
+    await this.syncRejectedReceiptWaste(receipt, receiptItems, user);
     await auditService.log({
       entity_type: 'goods_receipt',
       entity_id: receipt._id,

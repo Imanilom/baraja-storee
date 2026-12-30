@@ -130,7 +130,10 @@ router.post('/receiving-status', integrationAuth, async (req, res) => {
         ? 'sync_failed'
         : 'receipt_sync_pending';
     await Waste.updateMany(
-      { goods_receipt_id: receipt._id },
+      {
+        goods_receipt_id: receipt._id,
+        integration_status: { $ne: 'included_in_receipt' }
+      },
       {
         $set: {
           integration_status: receivingWasteStatus,

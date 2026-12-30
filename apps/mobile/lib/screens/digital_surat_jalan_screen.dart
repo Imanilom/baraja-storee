@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
+import 'dart:typed_data';
 import '../services/api_service.dart';
 import '../services/offline_service.dart';
 
@@ -114,14 +116,23 @@ class _ItemReceivingState {
   }
 }
 
+class _ReceiptPhoto {
+  final String url;
+  final Uint8List bytes;
+
+  const _ReceiptPhoto({required this.url, required this.bytes});
+}
+
 class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
   final List<_ItemReceivingState> _checkItems = [];
   final _noteController = TextEditingController();
   final _itemSearchController = TextEditingController();
-  final List<String> _photos = [];
+  final List<_ReceiptPhoto> _photos = [];
+  final ImagePicker _imagePicker = ImagePicker();
 
-  bool _isLoadingNote = true;
   bool _isSaving = false;
+  bool _isUploadingPhoto = false;
+  DateTime _receivedAt = DateTime.now();
 
   @override
   void initState() {
@@ -130,7 +141,6 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
     if (_checkItems.isEmpty) {
       _loadMarketlistDetail();
     }
-    _loadMarketlistNote();
   }
 
   @override
@@ -228,147 +238,129 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
     }
   }
 
-  Future<void> _loadMarketlistNote() async {
-    final mlId = widget.marketlist['_id'];
-    try {
-      final res = await ApiService.get('/marketlists/$mlId/notes');
-      if (res['data'] != null && res['data']['content'] != null) {
-        _noteController.text = res['data']['content'];
-      }
-    } catch (_) {
-    } finally {
-      if (mounted) setState(() => _isLoadingNote = false);
-    }
+  Future<void> _selectReceivedAt() async {
+    final selectedDate = await showDatePicker(
+      context: context,
+      initialDate: _receivedAt,
+      firstDate: DateTime(2000),
+      lastDate: DateTime.now().add(const Duration(days: 3650)),
+    );
+    if (selectedDate == null || !mounted) return;
+
+    final selectedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_receivedAt),
+    );
+    if (selectedTime == null || !mounted) return;
+
+    setState(() {
+      _receivedAt = DateTime(
+        selectedDate.year,
+        selectedDate.month,
+        selectedDate.day,
+        selectedTime.hour,
+        selectedTime.minute,
+      );
+    });
   }
 
-  void _showAddPhotoDialog() {
-    final customUrlController = TextEditingController();
-
-    showModalBottomSheet(
+  Future<void> _showAddPhotoDialog() async {
+    if (_photos.length >= 5 || _isUploadingPhoto || _isSaving) return;
+    final source = await showModalBottomSheet<ImageSource>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+      builder: (ctx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Tambah Bukti Penerimaan',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
             ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0F2FE),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.camera_alt, color: Color(0xFF0284C7)),
-              ),
-              title: const Text('Foto Surat Jalan / Faktur Fisik'),
-              subtitle: const Text('Dokumentasikan surat jalan bertandatangan'),
-              onTap: () {
-                final timestamp = DateFormat(
-                  'yyyyMMdd_HHmmss',
-                ).format(DateTime.now());
-                setState(() {
-                  _photos.add('surat_jalan_$timestamp.jpg');
-                });
-                Navigator.pop(ctx);
-              },
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Ambil foto dengan kamera'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
             ),
             ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.inventory_outlined,
-                  color: Color(0xFF15803D),
-                ),
-              ),
-              title: const Text('Foto Kondisi Fisik Barang'),
-              subtitle: const Text('Dokumentasikan barang saat tiba di outlet'),
-              onTap: () {
-                final timestamp = DateFormat(
-                  'yyyyMMdd_HHmmss',
-                ).format(DateTime.now());
-                setState(() {
-                  _photos.add('kondisi_barang_$timestamp.jpg');
-                });
-                Navigator.pop(ctx);
-              },
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Pilih foto dari galeri'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
             ),
-            ListTile(
-              leading: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1FAE5),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(
-                  Icons.scale_outlined,
-                  color: Color(0xFF059669),
-                ),
-              ),
-              title: const Text('Foto Timbangan / Label Supplier'),
-              subtitle: const Text(
-                'Dokumentasikan bukti berat timbangan fisik',
-              ),
-              onTap: () {
-                final timestamp = DateFormat(
-                  'yyyyMMdd_HHmmss',
-                ).format(DateTime.now());
-                setState(() {
-                  _photos.add('timbangan_$timestamp.jpg');
-                });
-                Navigator.pop(ctx);
-              },
-            ),
-            const Divider(),
-            TextField(
-              controller: customUrlController,
-              decoration: InputDecoration(
-                hintText: 'Atau masukkan nama file / link foto...',
-                suffixIcon: IconButton(
-                  icon: const Icon(
-                    Icons.add_photo_alternate,
-                    color: Color(0xFF059669),
-                  ),
-                  onPressed: () {
-                    final text = customUrlController.text.trim();
-                    if (text.isNotEmpty) {
-                      setState(() => _photos.add(text));
-                      Navigator.pop(ctx);
-                    }
-                  },
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 10),
           ],
         ),
       ),
     );
+    if (source == null || !mounted) return;
+
+    try {
+      final image = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 80,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+      if (image == null || !mounted) return;
+
+      final bytes = await image.readAsBytes();
+      if (bytes.length > 8 * 1024 * 1024) {
+        throw Exception('Ukuran foto maksimal 8 MB.');
+      }
+
+      setState(() => _isUploadingPhoto = true);
+      final response = await ApiService.uploadReceiptPhoto(
+        widget.marketlist['_id'].toString(),
+        image,
+      );
+      final photoData = response['data'] ?? response;
+      final photoUrl = photoData['url']?.toString();
+      if (photoUrl == null || photoUrl.isEmpty) {
+        throw Exception('Server tidak mengembalikan alamat foto.');
+      }
+      if (mounted) {
+        setState(() {
+          _photos.add(_ReceiptPhoto(url: photoUrl, bytes: bytes));
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        final message = error is ApiException
+            ? error.message
+            : error.toString();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFDC2626),
+            content: Text('Gagal mengunggah foto: $message'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
+  }
+
+  Future<void> _removePhoto(int index) async {
+    final photo = _photos[index];
+    setState(() => _isUploadingPhoto = true);
+    try {
+      await ApiService.deleteReceiptPhoto(
+        widget.marketlist['_id'].toString(),
+        photo.url,
+      );
+      if (mounted) setState(() => _photos.removeAt(index));
+    } catch (error) {
+      if (mounted) {
+        final message = error is ApiException
+            ? error.message
+            : error.toString();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFFDC2626),
+            content: Text('Gagal menghapus foto: $message'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isUploadingPhoto = false);
+    }
   }
 
   Future<void> _handleSaveReceipt() async {
@@ -382,6 +374,8 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
       'client_request_id': const Uuid().v4(),
       if (firstSuppId != null && firstSuppId.isNotEmpty)
         'supplier_id': firstSuppId,
+      'received_at': _receivedAt.toUtc().toIso8601String(),
+      'general_condition': _noteController.text.trim(),
       'items': _checkItems
           .map(
             (ci) => {
@@ -394,20 +388,13 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
             },
           )
           .toList(),
-      'note': _noteController.text.trim(),
-      'photos': _photos,
-      'attachments': _photos.map((p) => {'url': p, 'type': 'photo'}).toList(),
+      'photos': _photos.map((photo) => photo.url).toList(),
+      'attachments': _photos
+          .map((photo) => {'url': photo.url, 'type': 'photo'})
+          .toList(),
     };
 
     try {
-      // 1. Update Marketlist note jika ada isi
-      if (_noteController.text.trim().isNotEmpty) {
-        await ApiService.put('/marketlists/$mlId/notes', {
-          'content': _noteController.text.trim(),
-        }).catchError((_) {});
-      }
-
-      // 2. Submit Goods Receipt
       await ApiService.post('/marketlists/$mlId/receipts', payload);
 
       if (mounted) {
@@ -512,7 +499,9 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
         ),
         child: SafeArea(
           child: ElevatedButton.icon(
-            onPressed: _isSaving ? null : _handleSaveReceipt,
+            onPressed: _isSaving || _isUploadingPhoto
+                ? null
+                : _handleSaveReceipt,
             icon: _isSaving
                 ? const SizedBox(
                     width: 18,
@@ -1155,10 +1144,21 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                             ],
                           ),
                           ElevatedButton.icon(
-                            onPressed: _showAddPhotoDialog,
-                            icon: const Icon(Icons.add_a_photo, size: 16),
-                            label: const Text(
-                              '+ Foto',
+                            onPressed: _isUploadingPhoto || _isSaving
+                                ? null
+                                : _showAddPhotoDialog,
+                            icon: _isUploadingPhoto
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.add_a_photo, size: 16),
+                            label: Text(
+                              _isUploadingPhoto ? 'Mengunggah...' : '+ Foto',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.bold,
@@ -1223,7 +1223,7 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                         Column(
                           children: _photos.asMap().entries.map((entry) {
                             final pIdx = entry.key;
-                            final pUrl = entry.value;
+                            final photo = entry.value;
 
                             return Container(
                               margin: const EdgeInsets.only(bottom: 8),
@@ -1240,22 +1240,19 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                               ),
                               child: Row(
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: const Icon(
-                                      Icons.image,
-                                      size: 20,
-                                      color: Color(0xFF0284C7),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Image.memory(
+                                      photo.bytes,
+                                      width: 52,
+                                      height: 52,
+                                      fit: BoxFit.cover,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Expanded(
                                     child: Text(
-                                      pUrl,
+                                      Uri.parse(photo.url).pathSegments.last,
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w500,
@@ -1270,9 +1267,9 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                                       color: Colors.red,
                                       size: 20,
                                     ),
-                                    onPressed: () {
-                                      setState(() => _photos.removeAt(pIdx));
-                                    },
+                                    onPressed: _isUploadingPhoto || _isSaving
+                                        ? null
+                                        : () => _removePhoto(pIdx),
                                     padding: EdgeInsets.zero,
                                     constraints: const BoxConstraints(),
                                   ),
@@ -1286,7 +1283,7 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // One Marketlist Note Section
+                // Receipt details
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -1299,10 +1296,14 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                     children: [
                       const Row(
                         children: [
-                          Icon(Icons.notes, size: 18, color: Color(0xFF059669)),
+                          Icon(
+                            Icons.local_shipping_outlined,
+                            size: 18,
+                            color: Color(0xFF059669),
+                          ),
                           SizedBox(width: 6),
                           Text(
-                            'One Marketlist Note (Catatan Penerima)',
+                            'Waktu dan Keterangan Penerimaan',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
@@ -1313,24 +1314,31 @@ class _DigitalSuratJalanScreenState extends State<DigitalSuratJalanScreen> {
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Catatan terpusat untuk Surat Jalan ini (tercatat di log audit penerimaan).',
+                        'Informasi disimpan bersama bukti penerimaan. Jumlah ditolak otomatis masuk ke Riwayat Waste.',
                         style: TextStyle(
                           fontSize: 11,
                           color: Color(0xFF64748B),
                         ),
                       ),
                       const SizedBox(height: 10),
-                      _isLoadingNote
-                          ? const Center(child: CircularProgressIndicator())
-                          : TextField(
-                              controller: _noteController,
-                              maxLines: 3,
-                              decoration: const InputDecoration(
-                                hintText:
-                                    'Tuliskan catatan kondisi pengiriman atau alasan selisih kuantitas...',
-                                border: OutlineInputBorder(),
-                              ),
-                            ),
+                      OutlinedButton.icon(
+                        onPressed: _isSaving ? null : _selectReceivedAt,
+                        icon: const Icon(Icons.schedule),
+                        label: Text(
+                          'Waktu diterima: ${DateFormat('dd/MM/yyyy HH:mm').format(_receivedAt)}',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _noteController,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'Keterangan penerimaan',
+                          hintText:
+                              'Tuliskan kondisi pengiriman atau alasan selisih kuantitas...',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
                     ],
                   ),
                 ),
